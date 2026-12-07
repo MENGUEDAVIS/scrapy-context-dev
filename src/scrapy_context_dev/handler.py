@@ -9,7 +9,7 @@ from scrapy import Request
 from scrapy.core.downloader.handlers.base import BaseDownloadHandler
 from scrapy.crawler import Crawler
 from scrapy.http import HtmlResponse, Response
-from scrapy.utils.reactor import is_asyncio_reactor_installed
+from scrapy.utils.asyncio import is_asyncio_available
 
 from .client import (
     DEFAULT_BASE_URL,
@@ -17,6 +17,7 @@ from .client import (
     DEFAULT_TIMEOUT,
     AsyncContextDevScraper,
 )
+from .export import save_scrape_bundle
 from .models import (
     AuthMode,
     ContextDevAPIError,
@@ -43,7 +44,7 @@ def _check_asyncio_compatibility(crawler: Crawler) -> None:
     try:
         import sys
 
-        if "twisted.internet.reactor" in sys.modules and not is_asyncio_reactor_installed():
+        if "twisted.internet.reactor" in sys.modules and not is_asyncio_available():
             raise ContextDevConfigurationError(
                 "A non-asyncio Twisted reactor is already installed. Configure "
                 "TWISTED_REACTOR='twisted.internet.asyncioreactor.AsyncioSelectorReactor' "
@@ -95,6 +96,10 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
             else None
         )
         self._default_maxsize: int = int(settings.getint("DOWNLOAD_MAXSIZE", 0))
+        raw_save_dir = settings.get("CONTEXT_DEV_SAVE_DIR")
+        self._save_dir: str | None = (
+            str(raw_save_dir).strip() if raw_save_dir and str(raw_save_dir).strip() else None
+        )
         self._scraper = AsyncContextDevScraper(
             auth_mode=auth_mode,
             api_key=str(api_key) if api_key is not None else None,
@@ -180,6 +185,17 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
             flags.append(f"context_dev_cache:{meta.cache_status}")
 
         request.meta["context_dev_response"] = meta
+        save_dir_raw = request.meta.get("context_dev_save_dir", self._save_dir)
+        if save_dir_raw and str(save_dir_raw).strip():
+            saved_path = save_scrape_bundle(
+                str(save_dir_raw).strip(),
+                url=request.url,
+                html=html,
+                metadata=meta,
+            )
+            request.meta["context_dev_saved_path"] = str(saved_path)
+            if stats is not None:
+                stats.inc_value("context_dev/saved_bundles")
         return HtmlResponse(
             url=meta.final_url,
             status=200,

@@ -14,6 +14,7 @@
 | `CONTEXT_DEV_INCLUDE_MARKDOWN` | `bool` | `False` | Also request Markdown alongside rendered HTML (`meta.markdown`). |
 | `CONTEXT_DEV_MAIN_CONTENT_ONLY` | `bool \| None` | `None` | Forward `sharedParams.mainContentOnly` to Context.dev. |
 | `CONTEXT_DEV_BLOCK_PRIVATE_URLS` | `bool` | `True` | Client-side SSRF hygiene blocking `localhost`, `.local`, loopback, link-local, and private IPv4/IPv6 targets. |
+| `CONTEXT_DEV_SAVE_DIR` | `str \| None` | `None` | Opt-in base directory to automatically save `<dir>/<domain>/<timestamp>_<slug>/{page.html, page.md, metadata.json}`. Disabled by default. |
 | `DOWNLOAD_MAXSIZE` | `int` | `1073741824` | Standard Scrapy memory guard; raises `ContextDevResponseTooLargeError` if rendered HTML exceeds limit. |
 
 ## 2. Per-Request `request.meta` Keys
@@ -23,13 +24,34 @@
 | `download_handler` | Input | Set to `"context_dev"` to route this request through `ContextDevDownloadHandler`. |
 | `context_dev_include_markdown` | Input | Override `CONTEXT_DEV_INCLUDE_MARKDOWN` for this request. |
 | `context_dev_main_content_only` | Input | Override `CONTEXT_DEV_MAIN_CONTENT_ONLY` for this request. |
-| `context_dev_options` | Input | Dict of additional Context.dev `/v1/web/scrape` JSON parameters (e.g., `{"formats": {"screenshot": True}}`). |
+| `context_dev_options` | Input | Dict of additional Context.dev `/v1/web/scrape` JSON parameters (e.g., `{"formats": {"links": True}}`). Returned extra fields are exposed on `meta.extra_formats`. |
+| `context_dev_save_dir` | Input | Override `CONTEXT_DEV_SAVE_DIR` for this request to save a structured bundle on disk. |
 | `download_timeout` / `download_maxsize` | Input | Standard Scrapy per-request timeout / size limit overrides. |
 | `context_dev_response` | Output | `ContextDevMetadata` dataclass attached on every successful `HtmlResponse`. |
+| `context_dev_saved_path` | Output | String path of the created bundle folder when `CONTEXT_DEV_SAVE_DIR` / `context_dev_save_dir` is enabled. |
 
-## 3. Scrapy Stats Counters
+## 3. Reading `ContextDevMetadata` & Markdown
+
+Every successful `HtmlResponse` returned by `ContextDevDownloadHandler` attaches a typed `ContextDevMetadata` object at `response.meta["context_dev_response"]`:
+
+```python
+def parse(self, response):
+    meta = response.meta["context_dev_response"]
+    yield {
+        "title": response.css("title::text").get(),
+        "markdown": meta.markdown,                  # populated when context_dev_include_markdown=True
+        "auth_mode": meta.auth_mode_used,           # "anonymous" | "api_key" | "oauth"
+        "request_id": meta.request_id,
+        "credits_used": meta.credits_consumed,      # None in anonymous mode
+        "quota_remaining": meta.rate_limit.remaining,
+    }
+```
+
+> **Scrapy 2.20 Gotcha (`TWISTED_REACTOR_ENABLED`):** When using `AsyncCrawlerRunner` in pure-asyncio mode, pass `"TWISTED_REACTOR_ENABLED": False` in `AsyncCrawlerRunner(settings=...)` or your project's `settings.py` — **not** only in `Spider.custom_settings` (Scrapy checks the reactor before applying spider-level settings).
+
+## 4. Scrapy Stats Counters
 - `context_dev/requests`, `context_dev/<mode>_requests`
-- `context_dev/success`, `context_dev/errors`
+- `context_dev/success`, `context_dev/errors`, `context_dev/saved_bundles`
 - `context_dev/retries`
 - `context_dev/credits_used` (never double-counted)
 - `context_dev/rate_limit_remaining`

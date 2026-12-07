@@ -330,3 +330,26 @@ def test_cli_auth_set_remove_status_doctor_and_usage(
 
     assert cli_main(["usage", "--mode", "anonymous"], store=store) == 0
     assert "no organization credit balance" in capsys.readouterr().out
+
+
+def test_cli_keyless_unavailable_shows_auth_login_hint(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    store = MemoryCredentialStore()
+    with respx.mock:
+        respx.post(SCRAPE_URL).mock(
+            return_value=httpx.Response(
+                401,
+                json={
+                    "message": "Keyless access isn't available for this request.",
+                    "error_code": "KEYLESS_UNAVAILABLE",
+                    "signup_url": "https://www.context.dev/signup",
+                },
+            )
+        )
+        rc = cli_main(["test", "--mode", "anonymous", "--url", "https://example.com"], store=store)
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "KEYLESS_UNAVAILABLE" in err
+    assert "scrapy-context auth login" in err
+    assert "CONTEXT_DEV_API_KEY" in err

@@ -17,6 +17,7 @@ scrapy-context --help         # Show top-level help and examples
 | `scrapy-context version` | Print installed package version | No | No |
 | `scrapy-context doctor [--json]` | Diagnose Python, Scrapy, `httpx`, keyring, and auth state | No | No |
 | `scrapy-context test [--url URL] [--mode MODE]` | Run a single scrape smoke test and display rate-limit headers | Only for `oauth` | `0` in `anonymous`; `1` when authenticated |
+| `scrapy-context scrape URL [--out DIR] [--markdown] [--mode MODE] [--json]` | Scrape a URL and create a structured folder (`page.html`, `page.md`, `metadata.json`, `extra_formats.json`) | Only for `oauth` | `0` in `anonymous`; `1` when authenticated |
 | `scrapy-context auth login [--client-id ID] [--scope SCOPES] [--timeout SEC] [--no-browser]` | Connect your Context.dev account via browser OAuth 2.0 PKCE (`S256`) | Yes | No |
 | `scrapy-context auth logout [--force-local]` | Revoke the active OAuth refresh token remotely and clear local storage | Yes | No |
 | `scrapy-context auth status [--json]` | Display active auth state (never prints tokens or keys) | No | No |
@@ -27,9 +28,17 @@ scrapy-context --help         # Show top-level help and examples
 
 ## Practical Examples
 
-### 1. First extraction without an account
+### 1. First extraction without an account (and save a structured folder)
 ```bash
 scrapy-context test --mode anonymous --url https://example.com
+scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown --mode anonymous
+```
+This creates:
+```text
+scraped/quotes.toscrape.com/20261207-104500_js/
+├── page.html
+├── page.md
+└── metadata.json
 ```
 
 ### 2. Interactive OAuth login (uses built-in public `client_id`)

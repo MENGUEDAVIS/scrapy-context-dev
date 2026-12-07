@@ -117,6 +117,7 @@ class ContextDevMetadata:
     credits_remaining: int | None = None
     markdown: str | None = None
     page_metadata: Mapping[str, Any] | None = None
+    extra_formats: Mapping[str, Any] | None = None
     html_fidelity: Literal["rendered_by_context_dev"] = "rendered_by_context_dev"
 
 

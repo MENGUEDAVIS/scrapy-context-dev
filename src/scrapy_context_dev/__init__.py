@@ -1,11 +1,30 @@
 """Independent Scrapy 2.20+ Download Handler for Context.dev."""
 
+from .artifacts import (
+    DEFAULT_MAX_ARTIFACT_BYTES,
+    ArtifactRecord,
+    DecodedArtifact,
+    decode_bytes_payload,
+    decode_screenshot_data_url,
+)
+from .capabilities import (
+    CAPABILITY_CONTRACT_DATE,
+    SCRAPE_CAPABILITIES,
+    SUPPORTED_FORMATS,
+    CreditBudgetTracker,
+    CreditEstimate,
+    FormatCapability,
+    estimate_scrape_credits,
+    normalize_formats,
+)
 from .client import AsyncContextDevScraper
 from .export import save_scrape_bundle
 from .handler import ContextDevDownloadHandler
 from .models import (
     AuthMode,
     ContextDevAPIError,
+    ContextDevArtifactError,
+    ContextDevBudgetExceededError,
     ContextDevConfigurationError,
     ContextDevError,
     ContextDevMetadata,
@@ -15,7 +34,9 @@ from .models import (
     ContextDevUnsupportedRequestError,
     CredentialStorageUnavailableError,
     EffectiveAuthMode,
+    FormatOutcome,
     RateLimitInfo,
+    validate_json_schema,
     validate_target_url,
 )
 from .oauth import OAuthConfig, OAuthTokenManager, generate_pkce_pair, run_loopback_login
@@ -27,9 +48,16 @@ from .storage import (
 )
 
 __all__ = [
+    "CAPABILITY_CONTRACT_DATE",
+    "DEFAULT_MAX_ARTIFACT_BYTES",
+    "SCRAPE_CAPABILITIES",
+    "SUPPORTED_FORMATS",
+    "ArtifactRecord",
     "AsyncContextDevScraper",
     "AuthMode",
     "ContextDevAPIError",
+    "ContextDevArtifactError",
+    "ContextDevBudgetExceededError",
     "ContextDevConfigurationError",
     "ContextDevDownloadHandler",
     "ContextDevError",
@@ -40,15 +68,25 @@ __all__ = [
     "ContextDevUnsupportedRequestError",
     "CredentialStorageUnavailableError",
     "CredentialStore",
+    "CreditBudgetTracker",
+    "CreditEstimate",
+    "DecodedArtifact",
     "EffectiveAuthMode",
+    "FormatCapability",
+    "FormatOutcome",
     "KeyringCredentialStore",
     "MemoryCredentialStore",
     "OAuthConfig",
     "OAuthTokenManager",
     "RateLimitInfo",
     "StoredOAuthSession",
+    "decode_bytes_payload",
+    "decode_screenshot_data_url",
+    "estimate_scrape_credits",
     "generate_pkce_pair",
+    "normalize_formats",
     "run_loopback_login",
     "save_scrape_bundle",
+    "validate_json_schema",
     "validate_target_url",
 ]

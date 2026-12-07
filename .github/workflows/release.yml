@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - run: uv run --isolated --python 3.13 --with . --with pytest --with pytest-asyncio --with respx --with ruff --with mypy --with bandit sh -c "ruff check src tests && mypy --strict src && bandit -r src -ll && pytest"
       - run: uv run --with build --with twine python -m build --outdir dist
       - run: uv run --with twine twine check dist/*

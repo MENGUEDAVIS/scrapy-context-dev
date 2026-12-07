@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from scrapy import Request
@@ -11,6 +12,8 @@ from scrapy.crawler import Crawler
 from scrapy.http import HtmlResponse, Response
 from scrapy.utils.asyncio import is_asyncio_available
 
+from .artifacts import DEFAULT_MAX_ARTIFACT_BYTES
+from .capabilities import CreditBudgetTracker, estimate_scrape_credits, normalize_formats
 from .client import (
     DEFAULT_BASE_URL,
     DEFAULT_MAX_RETRIES,
@@ -21,10 +24,13 @@ from .export import save_scrape_bundle
 from .models import (
     AuthMode,
     ContextDevAPIError,
+    ContextDevBudgetExceededError,
     ContextDevConfigurationError,
     ContextDevTargetError,
     ContextDevUnsupportedRequestError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _check_asyncio_compatibility(crawler: Crawler) -> None:
@@ -96,6 +102,36 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
             else None
         )
         self._default_maxsize: int = int(settings.getint("DOWNLOAD_MAXSIZE", 0))
+        self._max_artifact_bytes: int = int(
+            settings.getint("CONTEXT_DEV_MAX_ARTIFACT_BYTES", DEFAULT_MAX_ARTIFACT_BYTES)
+        )
+        raw_default_formats = settings.get("CONTEXT_DEV_FORMATS")
+        self._default_formats: dict[str, bool] | None = (
+            normalize_formats(raw_default_formats) if raw_default_formats is not None else None
+        )
+        self._warn_paid_formats: bool = bool(
+            settings.getbool("CONTEXT_DEV_WARN_ON_PAID_FORMATS", True)
+        )
+        max_credits_req = (
+            settings.getint("CONTEXT_DEV_MAX_CREDITS_PER_REQUEST")
+            if settings.get("CONTEXT_DEV_MAX_CREDITS_PER_REQUEST") is not None
+            else None
+        )
+        max_credits_crawl = (
+            settings.getint("CONTEXT_DEV_MAX_CREDITS_PER_CRAWL")
+            if settings.get("CONTEXT_DEV_MAX_CREDITS_PER_CRAWL") is not None
+            else None
+        )
+        max_auth_reqs = (
+            settings.getint("CONTEXT_DEV_MAX_AUTH_REQUESTS")
+            if settings.get("CONTEXT_DEV_MAX_AUTH_REQUESTS") is not None
+            else None
+        )
+        self._budget_tracker = CreditBudgetTracker(
+            max_credits_per_request=max_credits_req,
+            max_credits_per_crawl=max_credits_crawl,
+            max_auth_requests=max_auth_reqs,
+        )
         raw_save_dir = settings.get("CONTEXT_DEV_SAVE_DIR")
         self._save_dir: str | None = (
             str(raw_save_dir).strip() if raw_save_dir and str(raw_save_dir).strip() else None
@@ -132,20 +168,60 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
         main_content_only = request.meta.get(
             "context_dev_main_content_only", self._main_content_only
         )
+        req_formats_raw = request.meta.get("context_dev_formats", self._default_formats)
+        req_formats: Iterable[str] | Mapping[str, Any] | None = (
+            req_formats_raw
+            if isinstance(req_formats_raw, (Mapping, list, tuple, set, frozenset))
+            else None
+        )
+        screenshot_params = request.meta.get("context_dev_screenshot_params")
+        json_schema = request.meta.get("context_dev_json_schema")
+        json_instructions = request.meta.get("context_dev_json_instructions")
+        highlights_query = request.meta.get("context_dev_highlights_query")
         req_timeout_raw = request.meta.get("download_timeout")
         req_timeout = float(req_timeout_raw) if req_timeout_raw is not None else None
         maxsize_raw = request.meta.get("download_maxsize", self._default_maxsize)
         maxsize = int(maxsize_raw) if maxsize_raw is not None else 0
+
+        if self._warn_paid_formats and self._scraper.effective_auth_mode != "anonymous":
+            preview_fmts = (
+                normalize_formats(req_formats) if req_formats is not None else {"html": True}
+            )
+            if json_schema is not None:
+                preview_fmts["json"] = True
+            if highlights_query is not None:
+                preview_fmts["highlights"] = True
+            est = estimate_scrape_credits(self._scraper.effective_auth_mode, preview_fmts)
+            if est.paid_modifiers:
+                logger.warning(
+                    "Context.dev paid format modifier(s) enabled for %s: %s "
+                    "(estimated minimum: %d credits).",
+                    request.url,
+                    ", ".join(est.paid_modifiers),
+                    est.estimated_min_credits,
+                )
 
         try:
             html, meta = await self._scraper.scrape(
                 request.url,
                 include_markdown=include_md,
                 main_content_only=main_content_only,
+                formats=req_formats,
+                screenshot_params=(
+                    screenshot_params if isinstance(screenshot_params, Mapping) else None
+                ),
+                json_schema=json_schema if isinstance(json_schema, Mapping) else None,
+                json_instructions=str(json_instructions) if json_instructions is not None else None,
+                highlights_query=str(highlights_query) if highlights_query is not None else None,
                 extra_params=extra_params,
                 request_timeout=req_timeout,
                 max_response_bytes=maxsize if maxsize > 0 else None,
+                budget_tracker=self._budget_tracker,
             )
+        except ContextDevBudgetExceededError:
+            if stats is not None:
+                stats.inc_value("context_dev/budget_blocked")
+            raise
         except ContextDevAPIError as exc:
             if stats is not None:
                 stats.inc_value("context_dev/errors")
@@ -167,6 +243,8 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
 
         if stats is not None:
             stats.inc_value("context_dev/success")
+            if meta.is_partial:
+                stats.inc_value("context_dev/partial_responses")
             if meta.retries_taken:
                 stats.inc_value("context_dev/retries", meta.retries_taken)
             if meta.credits_consumed is not None and meta.credits_consumed > 0:
@@ -192,6 +270,7 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
                 url=request.url,
                 html=html,
                 metadata=meta,
+                max_artifact_bytes=self._max_artifact_bytes,
             )
             request.meta["context_dev_saved_path"] = str(saved_path)
             if stats is not None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -95,6 +96,24 @@ class RateLimitInfo:
 
 
 @dataclass(frozen=True)
+class FormatOutcome:
+    """Per-format execution outcome returned by ``/v1/web/scrape``.
+
+    Allows callers to distinguish a successful empty extraction
+    (``success=True`` with empty data) from an extraction failure
+    (``success=False`` with ``error_code``) or a truncated result
+    (``is_truncated=True``).
+    """
+
+    name: str
+    requested: bool
+    success: bool | None
+    is_truncated: bool = False
+    error_code: str | None = None
+    message: str | None = None
+
+
+@dataclass(frozen=True)
 class ContextDevMetadata:
     """Honest, structured Context.dev metadata attached to ``response.meta``.
 
@@ -118,6 +137,18 @@ class ContextDevMetadata:
     markdown: str | None = None
     page_metadata: Mapping[str, Any] | None = None
     extra_formats: Mapping[str, Any] | None = None
+    screenshot_data_url: str | None = None
+    bytes_content_type: str | None = None
+    bytes_base64: str | None = None
+    extracted_json: Mapping[str, Any] | None = None
+    json_outcome: FormatOutcome | None = None
+    images: tuple[Mapping[str, Any], ...] | None = None
+    highlights: tuple[str, ...] | None = None
+    parsed: Any = None
+    product: Mapping[str, Any] | None = None
+    is_partial: bool = False
+    format_outcomes: Mapping[str, FormatOutcome] | None = None
+    estimated_credits: int | None = None
     html_fidelity: Literal["rendered_by_context_dev"] = "rendered_by_context_dev"
 
 
@@ -143,6 +174,25 @@ class CredentialStorageUnavailableError(ContextDevError):
 
 class ContextDevReauthRequiredError(ContextDevError):
     """Raised when an OAuth session is expired, revoked, or missing and requires re-login."""
+
+
+class ContextDevArtifactError(ContextDevError):
+    """Raised when a binary artifact fails MIME, magic-byte, size, or filesystem security checks."""
+
+
+class ContextDevBudgetExceededError(ContextDevError):
+    """Raised when an authenticated request would exceed a configured client-side credit limit."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        estimated_credits: int = 0,
+        actual_credits_used: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.estimated_credits = estimated_credits
+        self.actual_credits_used = actual_credits_used
 
 
 class ContextDevAPIError(ContextDevError):
@@ -240,3 +290,35 @@ def validate_target_url(url: str, *, block_private_urls: bool = True) -> None:
         raise ContextDevUnsupportedRequestError(
             f"Refusing to send non-public IP address {host!r} to Context.dev."
         )
+
+
+MAX_JSON_SCHEMA_BYTES = 50 * 1024  # 50 KB per Context.dev OpenAPI jsonParams.schema
+
+
+def validate_json_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate a JSON Schema before sending it in ``jsonParams.schema``.
+
+    Enforces Context.dev's published constraints (must be a JSON-serializable top-level
+    object schema with ``type == "object"``, <= 50 KB) before spending any credits.
+    """
+    if not isinstance(schema, Mapping):
+        raise ContextDevConfigurationError("JSON extraction schema must be a JSON object mapping.")
+    schema_dict = dict(schema)
+    schema_type = schema_dict.get("type")
+    if schema_type != "object":
+        raise ContextDevConfigurationError(
+            "Context.dev jsonParams.schema must describe a top-level object "
+            f"('type': 'object'); got {schema_type!r}."
+        )
+    try:
+        serialized = json.dumps(schema_dict, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ContextDevConfigurationError(
+            f"JSON extraction schema is not JSON-serializable: {exc}"
+        ) from exc
+    if len(serialized) > MAX_JSON_SCHEMA_BYTES:
+        raise ContextDevConfigurationError(
+            f"JSON extraction schema ({len(serialized)} bytes) exceeds "
+            f"Context.dev's 50 KB limit ({MAX_JSON_SCHEMA_BYTES} bytes)."
+        )
+    return schema_dict

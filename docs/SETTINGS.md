@@ -14,7 +14,13 @@
 | `CONTEXT_DEV_INCLUDE_MARKDOWN` | `bool` | `False` | Also request Markdown alongside rendered HTML (`meta.markdown`). |
 | `CONTEXT_DEV_MAIN_CONTENT_ONLY` | `bool \| None` | `None` | Forward `sharedParams.mainContentOnly` to Context.dev. |
 | `CONTEXT_DEV_BLOCK_PRIVATE_URLS` | `bool` | `True` | Client-side SSRF hygiene blocking `localhost`, `.local`, loopback, link-local, and private IPv4/IPv6 targets. |
-| `CONTEXT_DEV_SAVE_DIR` | `str \| None` | `None` | Opt-in base directory to automatically save `<dir>/<domain>/<timestamp>_<slug>/{page.html, page.md, metadata.json}`. Disabled by default. |
+| `CONTEXT_DEV_SAVE_DIR` | `str \| None` | `None` | Opt-in base directory to automatically save `<dir>/<domain>/<timestamp>_<slug>/` with SHA-256 manifest. Disabled by default. |
+| `CONTEXT_DEV_FORMATS` | `list \| dict \| None` | `None` | Default `/v1/web/scrape` formats (e.g., `["html", "markdown", "screenshot"]`). |
+| `CONTEXT_DEV_MAX_ARTIFACT_BYTES` | `int` | `26214400` | Maximum decoded size per binary artifact (default 25 MiB). |
+| `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST` | `int \| None` | `None` | Pre-flight client-side credit ceiling per authenticated request (`ContextDevBudgetExceededError`). |
+| `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` | `int \| None` | `None` | Client-side credit ceiling across an entire crawl (actual + projected). |
+| `CONTEXT_DEV_MAX_AUTH_REQUESTS` | `int \| None` | `None` | Hard cap on authenticated requests per crawl. |
+| `CONTEXT_DEV_WARN_ON_PAID_FORMATS` | `bool` | `True` | Emit a warning log when paid format modifiers (`json` +4, `highlights` +1, `product` +1) are enabled. |
 | `DOWNLOAD_MAXSIZE` | `int` | `1073741824` | Standard Scrapy memory guard; raises `ContextDevResponseTooLargeError` if rendered HTML exceeds limit. |
 
 ## 2. Per-Request `request.meta` Keys
@@ -24,7 +30,12 @@
 | `download_handler` | Input | Set to `"context_dev"` to route this request through `ContextDevDownloadHandler`. |
 | `context_dev_include_markdown` | Input | Override `CONTEXT_DEV_INCLUDE_MARKDOWN` for this request. |
 | `context_dev_main_content_only` | Input | Override `CONTEXT_DEV_MAIN_CONTENT_ONLY` for this request. |
-| `context_dev_options` | Input | Dict of additional Context.dev `/v1/web/scrape` JSON parameters (e.g., `{"formats": {"links": True}}`). Returned extra fields are exposed on `meta.extra_formats`. |
+| `context_dev_formats` | Input | List or dict of `/v1/web/scrape` formats for this request (`html`, `markdown`, `screenshot`, `bytes`, `json`, `images`, `highlights`, `parse`, `product`). |
+| `context_dev_screenshot_params` | Input | Dict forwarded to `screenshotParams` (`area`: `viewport`/`fullPage`/`{"selector": ...}`, `format`: `png`/`jpeg`/`webp`). |
+| `context_dev_json_schema` | Input | Top-level object JSON Schema (`<= 50 KB`) for AI JSON extraction (`+4` credits on success). |
+| `context_dev_json_instructions` | Input | Optional string guidance for `context_dev_json_schema`. |
+| `context_dev_highlights_query` | Input | Query string for Markdown excerpt extraction (`+1` credit when `>= 1` passage returned). |
+| `context_dev_options` | Input | Dict of additional Context.dev `/v1/web/scrape` JSON parameters (pass-through). |
 | `context_dev_save_dir` | Input | Override `CONTEXT_DEV_SAVE_DIR` for this request to save a structured bundle on disk. |
 | `download_timeout` / `download_maxsize` | Input | Standard Scrapy per-request timeout / size limit overrides. |
 | `context_dev_response` | Output | `ContextDevMetadata` dataclass attached on every successful `HtmlResponse`. |

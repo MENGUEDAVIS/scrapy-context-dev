@@ -7,13 +7,18 @@ from __future__ import annotations
 import asyncio
 import os
 import random
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from typing import Any
 
 import httpx
 
+from .capabilities import (
+    CreditBudgetTracker,
+    estimate_scrape_credits,
+    normalize_formats,
+)
 from .models import (
     AuthMode,
     ContextDevAPIError,
@@ -22,8 +27,10 @@ from .models import (
     ContextDevResponseTooLargeError,
     ContextDevTargetError,
     EffectiveAuthMode,
+    FormatOutcome,
     RateLimitInfo,
     parse_retry_after,
+    validate_json_schema,
     validate_target_url,
 )
 from .oauth import DEFAULT_REVOCATION_URL, DEFAULT_TOKEN_URL, OAuthTokenManager
@@ -198,30 +205,79 @@ class AsyncContextDevScraper:
         *,
         include_markdown: bool = False,
         main_content_only: bool | None = None,
+        formats: Iterable[str] | Mapping[str, Any] | None = None,
+        screenshot_params: Mapping[str, Any] | None = None,
+        json_schema: Mapping[str, Any] | None = None,
+        json_instructions: str | None = None,
+        highlights_query: str | None = None,
         extra_params: Mapping[str, Any] | None = None,
         request_timeout: float | None = None,
         max_response_bytes: int | None = None,
+        require_html: bool = True,
+        budget_tracker: CreditBudgetTracker | None = None,
     ) -> tuple[str, ContextDevMetadata]:
         """Scrape ``url`` via Context.dev and return ``(rendered_html, metadata)``."""
         validate_target_url(url, block_private_urls=self.block_private_urls)
 
-        formats: dict[str, Any] = {"html": True}
+        selected_formats: dict[str, bool] = (
+            normalize_formats(formats) if formats is not None else {"html": True}
+        )
+        if require_html:
+            selected_formats["html"] = True
         if include_markdown:
-            formats["markdown"] = True
+            selected_formats["markdown"] = True
+        if screenshot_params is not None:
+            selected_formats["screenshot"] = True
+        if json_schema is not None:
+            selected_formats["json"] = True
+        if highlights_query is not None:
+            selected_formats["highlights"] = True
 
-        payload: dict[str, Any] = {"url": url, "formats": formats}
+        payload: dict[str, Any] = {"url": url, "formats": dict(selected_formats)}
         if main_content_only is not None:
             payload["sharedParams"] = {"mainContentOnly": main_content_only}
+        if screenshot_params is not None:
+            payload["screenshotParams"] = dict(screenshot_params)
+        if json_schema is not None:
+            validated_schema = validate_json_schema(json_schema)
+            json_params: dict[str, Any] = {"schema": validated_schema}
+            if json_instructions is not None and json_instructions.strip():
+                json_params["instructions"] = json_instructions.strip()
+            payload["jsonParams"] = json_params
+        if highlights_query is not None and highlights_query.strip():
+            payload["highlightsParams"] = {"query": highlights_query.strip()}
+
         if extra_params:
             for key, value in extra_params.items():
                 if key == "formats" and isinstance(value, Mapping):
-                    payload["formats"] = {**formats, **value}
+                    payload["formats"] = {**payload["formats"], **value}
                 elif key == "sharedParams" and isinstance(value, Mapping):
                     existing = payload.get("sharedParams")
                     merged = {**(existing if isinstance(existing, Mapping) else {}), **value}
                     payload["sharedParams"] = merged
+                elif key == "jsonParams" and isinstance(value, Mapping):
+                    if "schema" in value and isinstance(value["schema"], Mapping):
+                        validate_json_schema(value["schema"])
+                    payload["jsonParams"] = dict(value)
                 else:
                     payload[key] = value
+
+        shared_obj = payload.get("sharedParams")
+        has_actions = bool(isinstance(shared_obj, Mapping) and shared_obj.get("actions"))
+        has_pdf_ocr = bool(
+            isinstance(shared_obj, Mapping)
+            and isinstance(shared_obj.get("parsers"), Mapping)
+            and isinstance(shared_obj["parsers"].get("pdf"), Mapping)
+            and shared_obj["parsers"]["pdf"].get("ocr") == "auto"
+        )
+        estimate = estimate_scrape_credits(
+            self.effective_auth_mode,
+            payload["formats"],
+            has_actions=has_actions,
+            has_pdf_ocr=has_pdf_ocr,
+        )
+        if budget_tracker is not None:
+            budget_tracker.check_before_request(estimate)
 
         endpoint = f"{self.base_url}/web/scrape"
         headers = await self._build_headers()
@@ -266,57 +322,163 @@ class AsyncContextDevScraper:
         if not isinstance(data, Mapping):
             raise ContextDevError("Unexpected non-object JSON response from Context.dev.")
 
+        html_requested = bool(payload["formats"].get("html"))
         html_obj = data.get("html")
-        if not isinstance(html_obj, Mapping) or html_obj.get("success") is not True:
-            err_code = html_obj.get("error_code") if isinstance(html_obj, Mapping) else None
-            raw_err_msg = html_obj.get("message") if isinstance(html_obj, Mapping) else None
-            err_msg: str = (
-                raw_err_msg
-                if isinstance(raw_err_msg, str)
-                else "Context.dev failed to render HTML for target URL."
-            )
-            raise ContextDevTargetError(
-                err_msg,
-                url=str(data.get("url") or url),
-                error_code=str(err_code) if err_code is not None else None,
-                request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,
-                retries_taken=attempt,
-            )
-
-        html_text = html_obj.get("data")
-        if not isinstance(html_text, str):
-            raise ContextDevTargetError(
-                "Context.dev returned empty HTML data.",
-                url=str(data.get("url") or url),
-                request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,
-                retries_taken=attempt,
-            )
-
-        if max_response_bytes is not None and max_response_bytes > 0:
-            encoded_len = len(html_text.encode("utf-8"))
-            if encoded_len > max_response_bytes:
-                raise ContextDevResponseTooLargeError(
-                    f"Rendered HTML size ({encoded_len} bytes) exceeds "
-                    f"DOWNLOAD_MAXSIZE ({max_response_bytes} bytes)."
+        html_text = ""
+        if html_requested:
+            if not isinstance(html_obj, Mapping) or html_obj.get("success") is not True:
+                err_code = html_obj.get("error_code") if isinstance(html_obj, Mapping) else None
+                raw_err_msg = html_obj.get("message") if isinstance(html_obj, Mapping) else None
+                err_msg: str = (
+                    raw_err_msg
+                    if isinstance(raw_err_msg, str)
+                    else "Context.dev failed to render HTML for target URL."
                 )
+                raise ContextDevTargetError(
+                    err_msg,
+                    url=str(data.get("url") or url),
+                    error_code=str(err_code) if err_code is not None else None,
+                    request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,
+                    retries_taken=attempt,
+                )
+            raw_html = html_obj.get("data")
+            if not isinstance(raw_html, str):
+                raise ContextDevTargetError(
+                    "Context.dev returned empty HTML data.",
+                    url=str(data.get("url") or url),
+                    request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,
+                    retries_taken=attempt,
+                )
+            html_text = raw_html
+            if max_response_bytes is not None and max_response_bytes > 0:
+                encoded_len = len(html_text.encode("utf-8"))
+                if encoded_len > max_response_bytes:
+                    raise ContextDevResponseTooLargeError(
+                        f"Rendered HTML size ({encoded_len} bytes) exceeds "
+                        f"DOWNLOAD_MAXSIZE ({max_response_bytes} bytes)."
+                    )
+        elif isinstance(html_obj, Mapping) and isinstance(html_obj.get("data"), str):
+            html_text = html_obj["data"]
+
+        def _parse_outcome(fmt_name: str, obj: Any) -> FormatOutcome | None:
+            if not isinstance(obj, Mapping):
+                return None
+            return FormatOutcome(
+                name=fmt_name,
+                requested=bool(obj.get("requested", False)),
+                success=obj.get("success") if isinstance(obj.get("success"), bool) else None,
+                is_truncated=bool(obj.get("isTruncated", False)),
+                error_code=(
+                    str(obj["error_code"]) if isinstance(obj.get("error_code"), str) else None
+                ),
+                message=str(obj["message"]) if isinstance(obj.get("message"), str) else None,
+            )
+
+        format_outcomes: dict[str, FormatOutcome] = {}
+        for fmt_key, resp_key in (
+            ("html", "html"),
+            ("markdown", "markdown"),
+            ("screenshot", "screenshot"),
+            ("bytes", "bytes"),
+            ("json", "json"),
+            ("images", "images"),
+            ("highlights", "highlights"),
+            ("parse", "parsed"),
+            ("product", "product"),
+        ):
+            outcome = _parse_outcome(fmt_key, data.get(resp_key))
+            if outcome is not None and outcome.requested:
+                format_outcomes[fmt_key] = outcome
 
         cache_meta = data.get("cache_metadata")
         key_meta = data.get("key_metadata")
         md_obj = data.get("markdown")
+        shot_obj = data.get("screenshot")
+        bytes_obj = data.get("bytes")
+        json_obj = data.get("json")
+        images_obj = data.get("images")
+        highlights_obj = data.get("highlights")
+        parsed_obj = data.get("parsed")
+        product_obj = data.get("product")
         page_meta = data.get("metadata")
+
+        bytes_data = (
+            bytes_obj.get("data")
+            if isinstance(bytes_obj, Mapping) and bytes_obj.get("success") is True
+            else None
+        )
+        extracted_json = (
+            json_obj.get("data")
+            if isinstance(json_obj, Mapping)
+            and json_obj.get("success") is True
+            and isinstance(json_obj.get("data"), Mapping)
+            else None
+        )
+        images_list = (
+            tuple(item for item in images_obj.get("data", []) if isinstance(item, Mapping))
+            if isinstance(images_obj, Mapping)
+            and images_obj.get("success") is True
+            and isinstance(images_obj.get("data"), list)
+            else None
+        )
+        highlights_list = (
+            tuple(str(item) for item in highlights_obj.get("data", []) if isinstance(item, str))
+            if isinstance(highlights_obj, Mapping)
+            and highlights_obj.get("success") is True
+            and isinstance(highlights_obj.get("data"), list)
+            else None
+        )
+        parsed_data = (
+            parsed_obj.get("data")
+            if isinstance(parsed_obj, Mapping) and parsed_obj.get("success") is True
+            else None
+        )
+        product_data = (
+            product_obj.get("data")
+            if isinstance(product_obj, Mapping)
+            and product_obj.get("success") is True
+            and isinstance(product_obj.get("data"), Mapping)
+            else None
+        )
+
         known_top_keys = {
             "url",
             "request_id",
             "html",
             "markdown",
+            "screenshot",
+            "bytes",
+            "json",
+            "images",
+            "highlights",
+            "parsed",
+            "product",
             "metadata",
             "cache_metadata",
             "key_metadata",
+            "profile",
+            "isPartial",
             "success",
         }
         extra_formats = {
             k: v for k, v in data.items() if k not in known_top_keys and v is not None
         }
+
+        credits_consumed = (
+            int(key_meta["credits_consumed"])
+            if isinstance(key_meta, Mapping)
+            and isinstance(key_meta.get("credits_consumed"), int)
+            else None
+        )
+        if budget_tracker is not None:
+            actual_for_budget = (
+                credits_consumed if credits_consumed is not None else rate_limit.credits_used
+            )
+            budget_tracker.record_completed_request(
+                auth_mode=self.effective_auth_mode,
+                estimated_credits=estimate.estimated_min_credits,
+                actual_credits=actual_for_budget,
+            )
 
         metadata = ContextDevMetadata(
             request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,
@@ -337,12 +499,7 @@ class AsyncContextDevScraper:
             target_status_code=None,
             status_is_synthetic=True,
             retries_taken=attempt,
-            credits_consumed=(
-                int(key_meta["credits_consumed"])
-                if isinstance(key_meta, Mapping)
-                and isinstance(key_meta.get("credits_consumed"), int)
-                else None
-            ),
+            credits_consumed=credits_consumed,
             credits_remaining=(
                 int(key_meta["credits_remaining"])
                 if isinstance(key_meta, Mapping)
@@ -351,11 +508,40 @@ class AsyncContextDevScraper:
             ),
             markdown=(
                 md_obj.get("data")
-                if isinstance(md_obj, Mapping) and isinstance(md_obj.get("data"), str)
+                if isinstance(md_obj, Mapping)
+                and md_obj.get("success") is True
+                and isinstance(md_obj.get("data"), str)
                 else None
             ),
             page_metadata=page_meta if isinstance(page_meta, Mapping) else None,
             extra_formats=extra_formats or None,
+            screenshot_data_url=(
+                shot_obj.get("data")
+                if isinstance(shot_obj, Mapping)
+                and shot_obj.get("success") is True
+                and isinstance(shot_obj.get("data"), str)
+                else None
+            ),
+            bytes_content_type=(
+                str(bytes_data["contentType"])
+                if isinstance(bytes_data, Mapping)
+                and isinstance(bytes_data.get("contentType"), str)
+                else None
+            ),
+            bytes_base64=(
+                str(bytes_data["base64"])
+                if isinstance(bytes_data, Mapping) and isinstance(bytes_data.get("base64"), str)
+                else None
+            ),
+            extracted_json=extracted_json,
+            json_outcome=format_outcomes.get("json"),
+            images=images_list,
+            highlights=highlights_list,
+            parsed=parsed_data,
+            product=product_data,
+            is_partial=bool(data.get("isPartial", False)),
+            format_outcomes=format_outcomes or None,
+            estimated_credits=estimate.estimated_min_credits,
         )
         return html_text, metadata
 

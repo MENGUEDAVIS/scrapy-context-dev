@@ -290,14 +290,13 @@ def cross_process_refresh_lock(
             elif os.name == "nt":
                 import msvcrt
 
-                # Ensure at least 1 byte exists for Windows range locking
-                os.lseek(fd, 0, os.SEEK_SET)
-                if os.fstat(fd).st_size == 0:
-                    os.write(fd, b"0")
-                os.lseek(fd, 0, os.SEEK_SET)
+                # Lock byte 0 without writing first: Windows LockFile supports locking
+                # beyond EOF, whereas writing before locking races with another process
+                # holding a mandatory lock on byte 0 (PermissionError / Errno 13).
                 deadline = time.monotonic() + timeout_seconds
                 while True:
                     try:
+                        os.lseek(fd, 0, os.SEEK_SET)
                         msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
                         break
                     except OSError as exc:

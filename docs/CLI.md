@@ -16,8 +16,9 @@ scrapy-context --help         # Show top-level help and examples
 |---|---|---:|---:|
 | `scrapy-context version` | Print installed package version | No | No |
 | `scrapy-context doctor [--json]` | Diagnose Python, Scrapy, `httpx`, keyring, and auth state | No | No |
+| `scrapy-context capabilities [--json]` | Show officially supported `/v1/web/scrape` formats, auth rules, and credit estimates | No | No |
 | `scrapy-context test [--url URL] [--mode MODE]` | Run a single scrape smoke test and display rate-limit headers | Only for `oauth` | `0` in `anonymous`; `1` when authenticated |
-| `scrapy-context scrape URL [--out DIR] [--markdown] [--mode MODE] [--json]` | Scrape a URL and create a structured folder (`page.html`, `page.md`, `metadata.json`, `extra_formats.json`) | Only for `oauth` | `0` in `anonymous`; `1` when authenticated |
+| `scrapy-context scrape URL [--formats ...] [--markdown] [--screenshot] [--images] [--bytes] [--schema FILE] [--highlights-query Q] [--max-credits N] [--dry-run-estimate] [--out DIR] [--mode MODE] [--json]` | Scrape a URL and save a structured bundle (HTML, Markdown, binary screenshot/bytes, structured JSON, SHA-256 `metadata.json`) | Only for `oauth` | `0` in `anonymous`; `1` base (`+4` JSON, `+1` highlights/product) |
 | `scrapy-context auth login [--client-id ID] [--scope SCOPES] [--timeout SEC] [--no-browser]` | Connect your Context.dev account via browser OAuth 2.0 PKCE (`S256`) | Yes | No |
 | `scrapy-context auth logout [--force-local]` | Revoke the active OAuth refresh token remotely and clear local storage | Yes | No |
 | `scrapy-context auth status [--json]` | Display active auth state (never prints tokens or keys) | No | No |
@@ -48,7 +49,21 @@ scrapy-context auth login
 scrapy-context auth status --json
 ```
 
-### 3. Headless / CI diagnostics
+### 3. Advanced authenticated extraction with dry-run cost estimate
+```bash
+# Inspect all supported /v1/web/scrape formats & costs
+scrapy-context capabilities
+
+# Estimate credits without sending a network request
+scrapy-context scrape https://quotes.toscrape.com/js/ \
+  --markdown --screenshot --schema ./schema.json --mode auto --dry-run-estimate
+
+# Execute with explicit per-request credit cap
+scrapy-context scrape https://quotes.toscrape.com/js/ \
+  --markdown --screenshot --schema ./schema.json --max-credits 5 --out ./scraped
+```
+
+### 4. Headless / CI diagnostics
 ```bash
 NO_COLOR=1 scrapy-context doctor --json
 ```

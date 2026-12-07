@@ -153,12 +153,13 @@ Then set `CONTEXT_DEV_AUTH_MODE = "api_key"`. See [docs/DEPLOYMENT.md](docs/DEPL
 
 ## 📚 Documentation
 
-- 📘 **[CLI Reference](docs/CLI.md)** — All `scrapy-context` commands (`auth login/logout/status/set-key/remove-key`, `doctor`, `usage`, `test`, `--json`, `NO_COLOR`).
-- ⚙️ **[Settings, `request.meta` & Stats](docs/SETTINGS.md)** — Complete configuration and observability reference.
+- 📘 **[CLI Reference](docs/CLI.md)** — All `scrapy-context` commands (`capabilities`, `scrape`, `test`, `auth`, `doctor`, `usage`, `--json`, `NO_COLOR`).
+- ⚙️ **[Settings, `request.meta` & Stats](docs/SETTINGS.md)** — Complete configuration, binary export, structured JSON, credit budget controls, and observability reference.
 - 🏗️ **[Architecture, HTTP Semantics & Benchmark](docs/ARCHITECTURE.md)** — Mermaid flow diagram, synthetic status contract, and honest native vs Context.dev benchmark.
 - 🐳 **[CI/CD & Docker Deployment](docs/DEPLOYMENT.md)** — Headless production setup.
-- 🔒 **[Security Policy](SECURITY.md)** & **[Privacy Policy](PRIVACY.md)** — Local vs remote security boundaries and zero-telemetry guarantee.
-- 🧪 **[Runnable Examples](examples/)** — Keyless spider, mixed native + Context.dev spider, and OAuth + errback spider.
+- 🔄 **[Migration Guide (v0.1.x → v0.2.0)](docs/MIGRATION.md)** & **[Troubleshooting](docs/TROUBLESHOOTING.md)**
+- 🔒 **[Security Policy](SECURITY.md)** & **[Privacy Policy](PRIVACY.md)** — Local vs remote security boundaries, binary artifact validation, and zero-telemetry guarantee.
+- 🧪 **[Runnable Examples](examples/)** — Keyless spider, JS SPA export spider, advanced screenshot + JSON schema + budget spider, and OAuth + errback spider.
 - 🇫🇷 **[Documentation en français](README.fr.md)** — Guide complet en français.
 
 ---

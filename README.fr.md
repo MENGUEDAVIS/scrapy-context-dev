@@ -133,6 +133,15 @@ Configurez `CONTEXT_DEV_AUTH_MODE = "api_key"`. Voir [docs/DEPLOYMENT.md](docs/D
 
 ---
 
+## 📚 Documentation & Guides
+
+- 📘 **[Référence CLI](docs/CLI.md)** (`capabilities`, `scrape`, `test`, `auth`, `doctor`, `usage`)
+- ⚙️ **[Réglages, formats avancés & budgets crédits](docs/SETTINGS.md)**
+- 🔄 **[Guide de migration v0.1.x → v0.2.0](docs/MIGRATION.md)** & **[Dépannage](docs/TROUBLESHOOTING.md)**
+- 🧪 **[Exemples exécutables](examples/)** (`js_spa_export_spider.py`, `advanced_extraction_spider.py`, `oauth_and_errback_spider.py`)
+
+---
+
 ## 🔒 Sécurité, confidentialité & licence
 
 - **Zéro télémétrie :** [PRIVACY.md](PRIVACY.md)

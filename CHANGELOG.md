@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0] - 2026-12-07
+### Added
+- Official `/v1/web/scrape` capability catalog (`SCRAPE_CAPABILITIES`, `normalize_formats`, `scrapy-context capabilities [--json]`) aligned with Context.dev OpenAPI 3.1.0 (9 formats: `html`, `markdown`, `screenshot`, `bytes`, `json`, `images`, `highlights`, `parse`, `product`).
+- Secure binary artifact pipeline (`artifacts.py`, `decode_screenshot_data_url`, `decode_bytes_payload`) with strict MIME whitelist, magic-byte validation (`PNG`/`JPEG`/`WebP`/`PDF`), bounded base64 decoding (`CONTEXT_DEV_MAX_ARTIFACT_BYTES`, default 25 MiB), atomic writes (`os.replace`), anti-symlink/anti-traversal guards, and SHA-256 checksums in `metadata.json`.
+- Structured JSON extraction (`meta["context_dev_json_schema"]`, `meta["context_dev_json_instructions"]`, `--schema`, `--instructions`) with pre-flight 50 KB top-level object validation (`validate_json_schema`) and `FormatOutcome` distinguishing successful empty `{}` results from extraction failures or truncation (`is_truncated`).
+- Explicit client-side credit budget controls (`CreditBudgetTracker`, `estimate_scrape_credits`, `ContextDevBudgetExceededError`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST`, `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL`, `CONTEXT_DEV_MAX_AUTH_REQUESTS`, `CONTEXT_DEV_WARN_ON_PAID_FORMATS`, and CLI `--max-credits` / `--dry-run-estimate`).
+- Extended CLI `scrapy-context scrape` flags (`--formats`, `--screenshot`, `--screenshot-full-page`, `--screenshot-format`, `--images`, `--bytes`, `--schema`, `--instructions`, `--highlights-query`, `--max-credits`, `--dry-run-estimate`) and `examples/advanced_extraction_spider.py`.
+
 ## [0.1.1] - 2026-12-07
 ### Added
 - Opt-in structured folder export (`CONTEXT_DEV_SAVE_DIR` setting, `meta["context_dev_save_dir"]`, `save_scrape_bundle()`, and `response.meta["context_dev_saved_path"]`) writing `<dir>/<domain>/<timestamp>_<slug>/{page.html, page.md, metadata.json, extra_formats.json}`.

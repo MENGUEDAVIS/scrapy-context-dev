@@ -30,4 +30,4 @@ You can disconnect at any time via `scrapy-context auth logout` or from your [Co
 - You remain responsible for complying with the terms of service, robots policies, and applicable laws of the websites you crawl.
 
 ## 7. Contact
-For privacy or support inquiries, please open an issue at https://github.com/MENGUEDAVIS/scrapy-context-dev/issues (a dedicated Web Intelligence Lab support address will be added in a future release).
+For privacy or support inquiries, please open an issue at https://github.com/MENGUEDAVIS/scrapy-context-dev/issues or contact `davis@neftransit.net` (provisional Web Intelligence Lab maintainer address).

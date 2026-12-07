@@ -13,5 +13,5 @@ Only the latest `0.x` release is supported with security updates.
   - DNS resolution, target redirects, and remote fetching happen inside Context.dev's infrastructure. Do not assume this package controls remote DNS rebinding or upstream proxy behavior.
 
 ## Reporting a Vulnerability
-Please report security issues privately via [GitHub Security Advisories](https://github.com/MENGUEDAVIS/scrapy-context-dev/security/advisories/new). Do not open public issues for undisclosed vulnerabilities.
+Please report security issues privately via [GitHub Security Advisories](https://github.com/MENGUEDAVIS/scrapy-context-dev/security/advisories/new) or by contacting `davis@neftransit.net`. Do not open public issues for undisclosed vulnerabilities.
 For issues affecting Context.dev's hosted API, contact `hello@context.dev`.

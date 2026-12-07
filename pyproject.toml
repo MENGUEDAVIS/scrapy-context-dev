@@ -11,10 +11,10 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [
-    { name = "Jerry Davis NDJANA MENGUE" },
+    { name = "Jerry Davis NDJANA MENGUE", email = "davis@neftransit.net" },
 ]
 maintainers = [
-    { name = "Jerry Davis NDJANA MENGUE" },
+    { name = "Jerry Davis NDJANA MENGUE", email = "davis@neftransit.net" },
 ]
 keywords = ["scrapy", "context-dev", "web-scraping", "download-handler", "asyncio"]
 dependencies = [

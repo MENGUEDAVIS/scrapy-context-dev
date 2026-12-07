@@ -1,6 +1,7 @@
 """Independent Scrapy 2.20+ Download Handler for Context.dev."""
 
 from .client import AsyncContextDevScraper
+from .export import save_scrape_bundle
 from .handler import ContextDevDownloadHandler
 from .models import (
     AuthMode,
@@ -48,5 +49,6 @@ __all__ = [
     "StoredOAuthSession",
     "generate_pkce_pair",
     "run_loopback_login",
+    "save_scrape_bundle",
     "validate_target_url",
 ]

@@ -8,6 +8,8 @@ import asyncio
 import os
 import random
 from collections.abc import Mapping
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
 from typing import Any
 
 import httpx
@@ -174,10 +176,14 @@ class AsyncContextDevScraper:
         self.block_private_urls: bool = block_private_urls
 
     async def _build_headers(self, *, force_oauth_refresh: bool = False) -> dict[str, str]:
+        try:
+            pkg_ver = _pkg_version("scrapy-context-dev")
+        except PackageNotFoundError:
+            pkg_ver = "0.0.0"
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "User-Agent": "scrapy-context-dev/0.1.0",
+            "User-Agent": f"scrapy-context-dev/{pkg_ver}",
         }
         if self.effective_auth_mode == "api_key" and self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key}"
@@ -298,6 +304,19 @@ class AsyncContextDevScraper:
         key_meta = data.get("key_metadata")
         md_obj = data.get("markdown")
         page_meta = data.get("metadata")
+        known_top_keys = {
+            "url",
+            "request_id",
+            "html",
+            "markdown",
+            "metadata",
+            "cache_metadata",
+            "key_metadata",
+            "success",
+        }
+        extra_formats = {
+            k: v for k, v in data.items() if k not in known_top_keys and v is not None
+        }
 
         metadata = ContextDevMetadata(
             request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,
@@ -336,6 +355,7 @@ class AsyncContextDevScraper:
                 else None
             ),
             page_metadata=page_meta if isinstance(page_meta, Mapping) else None,
+            extra_formats=extra_formats or None,
         )
         return html_text, metadata
 

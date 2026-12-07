@@ -18,6 +18,7 @@ from typing import Any, cast
 import httpx
 
 from .client import DEFAULT_BASE_URL, AsyncContextDevScraper
+from .export import save_scrape_bundle
 from .models import (
     AuthMode,
     ContextDevAPIError,
@@ -280,6 +281,87 @@ def _cmd_test(args: argparse.Namespace, store: CredentialStore | None, *, color:
     return asyncio.run(_run())
 
 
+def _cmd_scrape(
+    args: argparse.Namespace, store: CredentialStore | None, *, color: bool
+) -> int:
+    async def _run() -> int:
+        active_store = store
+        if args.mode in ("oauth", "auto") and active_store is None:
+            active_store = try_get_default_store()
+        scraper = AsyncContextDevScraper(
+            auth_mode=args.mode,
+            credential_store=active_store,
+            max_retries=1,
+        )
+        try:
+            html_out, meta = await scraper.scrape(
+                args.url,
+                include_markdown=bool(args.markdown),
+            )
+            saved_dir = save_scrape_bundle(
+                args.out,
+                url=args.url,
+                html=html_out,
+                metadata=meta,
+            )
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "url": args.url,
+                            "final_url": meta.final_url,
+                            "auth_mode": meta.auth_mode_used,
+                            "saved_dir": str(saved_dir),
+                            "html_chars": len(html_out),
+                            "markdown_chars": len(meta.markdown) if meta.markdown else 0,
+                            "request_id": meta.request_id,
+                            "rate_limit_remaining": meta.rate_limit.remaining,
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(
+                    _fmt(
+                        f"Saved ({meta.auth_mode_used}) -> {saved_dir}",
+                        "32;1",
+                        color=color,
+                    )
+                )
+                files = sorted(p.name for p in saved_dir.iterdir())
+                print(f"Files: {', '.join(files)}")
+                print(
+                    f"HTML: {len(html_out)} chars"
+                    + (
+                        f" | Markdown: {len(meta.markdown)} chars"
+                        if meta.markdown is not None
+                        else ""
+                    )
+                    + f" | Rate limit: {meta.rate_limit.remaining}/{meta.rate_limit.limit}"
+                )
+            return 0
+        except ContextDevAPIError as exc:
+            err_line = f"API error HTTP {exc.status_code} ({exc.error_code}): {exc}"
+            print(_fmt(err_line, "31", color=color), file=sys.stderr)
+            if exc.signup_url:
+                print(f"Create a free API key: {exc.signup_url}", file=sys.stderr)
+            if exc.error_code in {
+                "KEYLESS_UNAVAILABLE",
+                "KEYLESS_LIMIT_REACHED",
+                "KEYLESS_OPTION_REQUIRES_KEY",
+            }:
+                print(
+                    "Hint: Run 'scrapy-context auth login' (requires [auth]) "
+                    "or set CONTEXT_DEV_API_KEY to continue authenticated.",
+                    file=sys.stderr,
+                )
+            return 1
+        finally:
+            await scraper.aclose()
+
+    return asyncio.run(_run())
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="scrapy-context",
@@ -290,6 +372,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Examples:\n"
             "  scrapy-context test                 # Keyless scrape without an account\n"
+            "  scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown\n"
             "  scrapy-context auth login           # Connect Context.dev via OAuth PKCE\n"
             "  scrapy-context auth status --json   # Inspect active auth configuration\n"
             "  scrapy-context doctor               # Check Python, Scrapy, and keyring"
@@ -374,6 +457,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode", choices=["anonymous", "api_key", "oauth", "auto"], default="anonymous"
     )
 
+    scrape_p = sub.add_parser(
+        "scrape",
+        help="Scrape a URL and save a structured folder (page.html, page.md, metadata.json)",
+    )
+    scrape_p.add_argument("url", help="Public HTTP(S) URL to scrape")
+    scrape_p.add_argument(
+        "--out",
+        "-o",
+        default="./scraped",
+        help="Output base directory (default: ./scraped)",
+    )
+    scrape_p.add_argument(
+        "--markdown",
+        action="store_true",
+        help="Also fetch and save page.md alongside page.html",
+    )
+    scrape_p.add_argument(
+        "--mode", choices=["anonymous", "api_key", "oauth", "auto"], default="auto"
+    )
+    scrape_p.add_argument("--json", action="store_true", help="Output result summary as JSON")
+
     return parser
 
 
@@ -404,6 +508,8 @@ def main(argv: Sequence[str] | None = None, *, store: CredentialStore | None = N
             return _cmd_usage(args, store)
         elif args.command == "test":
             return _cmd_test(args, store, color=color)
+        elif args.command == "scrape":
+            return _cmd_scrape(args, store, color=color)
     except (ContextDevError, CredentialStorageUnavailableError, ValueError) as exc:
         print(_fmt(f"Error: {exc}", "31", color=color), file=sys.stderr)
         return 1

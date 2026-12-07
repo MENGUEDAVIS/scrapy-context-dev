@@ -44,6 +44,8 @@
 ```bash
 pip install scrapy-context-dev
 scrapy-context test
+# Ou scraper une page JS directement dans un dossier structuré :
+scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown --mode anonymous
 ```
 
 > **Note sur le keyless :** L'accès anonyme dépend des règles anti-abus, VPN/proxy (ex. Cloudflare WARP) et quotas journaliers de Context.dev (`KEYLESS_UNAVAILABLE` / `KEYLESS_LIMIT_REACHED`). Si votre réseau est restreint, basculez en 10 secondes sur votre compte via `scrapy-context auth login` ou `CONTEXT_DEV_API_KEY`.

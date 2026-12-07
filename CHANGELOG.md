@@ -1,9 +1,16 @@
 # Changelog
 
 ## [0.1.1] - 2026-12-07
+### Added
+- Opt-in structured folder export (`CONTEXT_DEV_SAVE_DIR` setting, `meta["context_dev_save_dir"]`, `save_scrape_bundle()`, and `response.meta["context_dev_saved_path"]`) writing `<dir>/<domain>/<timestamp>_<slug>/{page.html, page.md, metadata.json, extra_formats.json}`.
+- New CLI command `scrapy-context scrape <url> --out ./scraped [--markdown] [--mode ...] [--json]`.
+- `ContextDevMetadata.extra_formats` to expose additional `/v1/web/scrape` format outputs requested via `context_dev_options`.
+- Runnable live JS SPA comparison & export example (`examples/js_spa_export_spider.py`).
+
 ### Fixed
-- Replace deprecated `scrapy.utils.reactor.is_asyncio_reactor_installed()` with `is_asyncio_available()` in `ContextDevDownloadHandler`, eliminating `ScrapyDeprecationWarning` under `CrawlerProcess` / `scrapy crawl` on Scrapy 2.20+.
-- Show an actionable authentication hint (`scrapy-context auth login` or `CONTEXT_DEV_API_KEY`) in `scrapy-context test` when Context.dev returns `KEYLESS_UNAVAILABLE`, `KEYLESS_LIMIT_REACHED`, or `KEYLESS_OPTION_REQUIRES_KEY`.
+- Replace deprecated `scrapy.utils.reactor.is_asyncio_reactor_installed()` with `scrapy.utils.asyncio.is_asyncio_available()` in `ContextDevDownloadHandler`, eliminating `ScrapyDeprecationWarning` under `CrawlerProcess` / `scrapy crawl` on Scrapy 2.20+.
+- Show an actionable authentication hint (`scrapy-context auth login` or `CONTEXT_DEV_API_KEY`) in `scrapy-context test` and `scrapy-context scrape` when Context.dev returns `KEYLESS_UNAVAILABLE`, `KEYLESS_LIMIT_REACHED`, or `KEYLESS_OPTION_REQUIRES_KEY`.
+- Dynamic `User-Agent` header version sourced from installed package metadata.
 
 ### Documentation
 - Added a 3-line `settings.py` + `scrapy crawl` quickstart alongside the standalone `AsyncCrawlerRunner` example in `README.md` and `README.fr.md`.

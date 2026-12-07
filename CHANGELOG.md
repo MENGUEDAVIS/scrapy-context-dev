@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.2] - 2026-12-07
+### Fixed
+- Gracefully translate OS keyring lock/access errors (`keyring.errors.KeyringError` / `KeyringLocked`, e.g. macOS Keychain `-128`) into `CredentialStorageUnavailableError` instead of raw tracebacks.
+- `scrapy-context doctor` and `scrapy-context auth status` now report `keyring_locked: true` cleanly with an actionable hint when the OS keychain is locked or denies access.
+
 ## [0.2.1] - 2026-12-07
 ### Security
 - **Eliminated concurrent budget TOCTOU race:** `CreditBudgetTracker` now reserves in-flight credits and authenticated request slots synchronously before awaiting network I/O (`reserve_before_request`, `settle_reservation`, `release_reservation`).

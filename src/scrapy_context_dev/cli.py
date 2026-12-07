@@ -77,22 +77,28 @@ def _collect_status(store: CredentialStore | None) -> dict[str, Any]:
         "env_api_key_set": env_key,
         "keyring_available": active_store is not None,
         "keyring_backend": active_store.backend_description() if active_store else None,
+        "keyring_locked": False,
+        "keyring_error": None,
         "stored_api_key": False,
         "oauth_session": None,
         "default_oauth_client_id": DEFAULT_OAUTH_CLIENT_ID,
     }
     if active_store is not None:
-        info["stored_api_key"] = active_store.get_api_key() is not None
-        session = active_store.get_oauth_session()
-        if session is not None:
-            ttl = int(session.expires_at - time.time())
-            info["oauth_session"] = {
-                "valid": ttl > 0,
-                "expires_in_seconds": max(0, ttl),
-                "scope": session.scope,
-                "organization_id": session.organization_id,
-                "client_id": session.client_id,
-            }
+        try:
+            info["stored_api_key"] = active_store.get_api_key() is not None
+            session = active_store.get_oauth_session()
+            if session is not None:
+                ttl = int(session.expires_at - time.time())
+                info["oauth_session"] = {
+                    "valid": ttl > 0,
+                    "expires_in_seconds": max(0, ttl),
+                    "scope": session.scope,
+                    "organization_id": session.organization_id,
+                    "client_id": session.client_id,
+                }
+        except CredentialStorageUnavailableError as exc:
+            info["keyring_locked"] = True
+            info["keyring_error"] = str(exc)
     return info
 
 
@@ -146,6 +152,9 @@ def _cmd_auth_status(args: argparse.Namespace, store: CredentialStore | None) ->
         print("Secure keyring backend: unavailable (install `scrapy-context-dev[auth]`)")
         return 0
     print(f"Secure keyring backend: {data['keyring_backend']}")
+    if data.get("keyring_locked"):
+        print(f"Keyring status: locked / access denied ({data['keyring_error']})")
+        return 0
     print(f"Stored API key: {'present' if data['stored_api_key'] else 'none'}")
     oa = data["oauth_session"]
     if oa is None:

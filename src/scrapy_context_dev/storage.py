@@ -192,45 +192,79 @@ class KeyringCredentialStore:
 
     def get_api_key(self) -> str | None:
         import keyring
+        from keyring.errors import KeyringError
 
-        val = keyring.get_password(self._service_name, API_KEY_ENTRY)
+        try:
+            val = keyring.get_password(self._service_name, API_KEY_ENTRY)
+        except KeyringError as exc:
+            raise CredentialStorageUnavailableError(
+                f"OS keyring is locked or denied access ({exc}). "
+                "Unlock your OS keychain or set CONTEXT_DEV_API_KEY."
+            ) from exc
         return val if isinstance(val, str) and val.strip() else None
 
     def set_api_key(self, api_key: str) -> None:
         import keyring
+        from keyring.errors import KeyringError
 
-        keyring.set_password(self._service_name, API_KEY_ENTRY, api_key)
+        try:
+            keyring.set_password(self._service_name, API_KEY_ENTRY, api_key)
+        except KeyringError as exc:
+            raise CredentialStorageUnavailableError(
+                f"Could not save API key to OS keyring ({exc})."
+            ) from exc
 
     def delete_api_key(self) -> None:
         import keyring
-        from keyring.errors import PasswordDeleteError
+        from keyring.errors import KeyringError, PasswordDeleteError
 
         try:
             keyring.delete_password(self._service_name, API_KEY_ENTRY)
         except PasswordDeleteError:
             pass
+        except KeyringError as exc:
+            raise CredentialStorageUnavailableError(
+                f"Could not delete API key from OS keyring ({exc})."
+            ) from exc
 
     def get_oauth_session(self) -> StoredOAuthSession | None:
         import keyring
+        from keyring.errors import KeyringError
 
-        raw = keyring.get_password(self._service_name, OAUTH_SESSION_KEY)
+        try:
+            raw = keyring.get_password(self._service_name, OAUTH_SESSION_KEY)
+        except KeyringError as exc:
+            raise CredentialStorageUnavailableError(
+                f"OS keyring is locked or denied access ({exc}). "
+                "Unlock your OS keychain or run `scrapy-context auth login`."
+            ) from exc
         if not isinstance(raw, str):
             return None
         return StoredOAuthSession.from_json(raw)
 
     def set_oauth_session(self, session: StoredOAuthSession) -> None:
         import keyring
+        from keyring.errors import KeyringError
 
-        keyring.set_password(self._service_name, OAUTH_SESSION_KEY, session.to_json())
+        try:
+            keyring.set_password(self._service_name, OAUTH_SESSION_KEY, session.to_json())
+        except KeyringError as exc:
+            raise CredentialStorageUnavailableError(
+                f"Could not save OAuth session to OS keyring ({exc})."
+            ) from exc
 
     def delete_oauth_session(self) -> None:
         import keyring
-        from keyring.errors import PasswordDeleteError
+        from keyring.errors import KeyringError, PasswordDeleteError
 
         try:
             keyring.delete_password(self._service_name, OAUTH_SESSION_KEY)
         except PasswordDeleteError:
             pass
+        except KeyringError as exc:
+            raise CredentialStorageUnavailableError(
+                f"Could not delete OAuth session from OS keyring ({exc})."
+            ) from exc
 
 
 def try_get_default_store() -> CredentialStore | None:

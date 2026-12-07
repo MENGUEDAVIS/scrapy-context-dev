@@ -186,3 +186,25 @@ def test_cli_doctor_reports_tls_and_pqc_status(capsys: pytest.CaptureFixture[str
     assert "openssl_version" in payload["tls"]
     assert isinstance(payload["tls"]["tls13_supported"], bool)
     assert isinstance(payload["tls"]["pqc_hybrid_kem_supported"], bool)
+
+
+def test_cli_doctor_handles_locked_keyring_cleanly(capsys: pytest.CaptureFixture[str]) -> None:
+    from scrapy_context_dev import CredentialStorageUnavailableError
+
+    class LockedStore(MemoryCredentialStore):
+        def get_api_key(self) -> str | None:
+            raise CredentialStorageUnavailableError("Keychain Access Denied (-128)")
+
+        def get_oauth_session(self) -> None:
+            raise CredentialStorageUnavailableError("Keychain Access Denied (-128)")
+
+    rc = cli_main(["doctor", "--json"], store=LockedStore())
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["auth"]["keyring_locked"] is True
+    assert "Keychain Access Denied" in payload["auth"]["keyring_error"]
+
+    rc_text = cli_main(["auth", "status"], store=LockedStore())
+    assert rc_text == 0
+    out_text = capsys.readouterr().out
+    assert "locked / access denied" in out_text

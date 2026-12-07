@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scrapy-context-dev"
-version = "0.2.1"
+version = "0.2.2"
 description = "Independent Scrapy 2.20+ Download Handler for Context.dev (keyless and authenticated)"
 readme = "README.md"
 license = "Apache-2.0"

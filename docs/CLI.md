@@ -1,0 +1,50 @@
+# CLI Reference (`scrapy-context`)
+
+`scrapy-context-dev` ships with a zero-extra-dependency CLI (`scrapy-context`) built on Python's standard library (`argparse` + `getpass`).
+
+## Global Options
+
+```bash
+scrapy-context --version      # Print installed package version
+scrapy-context --no-color ... # Disable ANSI colors (also honors NO_COLOR=1)
+scrapy-context --help         # Show top-level help and examples
+```
+
+## Commands
+
+| Command | Purpose | Requires `[auth]`? | Consumes credits? |
+|---|---|---:|---:|
+| `scrapy-context version` | Print installed package version | No | No |
+| `scrapy-context doctor [--json]` | Diagnose Python, Scrapy, `httpx`, keyring, and auth state | No | No |
+| `scrapy-context test [--url URL] [--mode MODE]` | Run a single scrape smoke test and display rate-limit headers | Only for `oauth` | `0` in `anonymous`; `1` when authenticated |
+| `scrapy-context auth login [--client-id ID] [--scope SCOPES] [--timeout SEC] [--no-browser]` | Connect your Context.dev account via browser OAuth 2.0 PKCE (`S256`) | Yes | No |
+| `scrapy-context auth logout [--force-local]` | Revoke the active OAuth refresh token remotely and clear local storage | Yes | No |
+| `scrapy-context auth status [--json]` | Display active auth state (never prints tokens or keys) | No | No |
+| `scrapy-context auth set-key` | Store an API key securely via hidden `getpass` prompt | Yes | No |
+| `scrapy-context auth remove-key` | Remove a stored API key from the OS keyring | Yes | No |
+| `scrapy-context auth doctor [--json]` | Alias for `scrapy-context doctor` | No | No |
+| `scrapy-context usage [--mode MODE] [--json]` | Query `GET /v1/org/usage` (requires API key or OAuth `logs:read`) | Only for `oauth` | No (`0`) |
+
+## Practical Examples
+
+### 1. First extraction without an account
+```bash
+scrapy-context test --mode anonymous --url https://example.com
+```
+
+### 2. Interactive OAuth login (uses built-in public `client_id`)
+```bash
+pip install "scrapy-context-dev[auth]"
+scrapy-context auth login
+scrapy-context auth status --json
+```
+
+### 3. Headless / CI diagnostics
+```bash
+NO_COLOR=1 scrapy-context doctor --json
+```
+
+## Exit Codes
+- `0`: Success.
+- `1`: Runtime, API, authentication, or keyring error.
+- `2`: Invalid CLI usage or empty manual input.

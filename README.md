@@ -1,47 +1,67 @@
-# scrapy-context-dev
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MENGUEDAVIS/scrapy-context-dev/main/docs/assets/banner.svg" alt="scrapy-context-dev — Keyless & OAuth Web Extraction for Scrapy 2.20+" width="100%" />
+</p>
 
-Independent, opt-in **Scrapy 2.20+** Download Handler for [Context.dev](https://www.context.dev/) (`/v1/web/scrape`), supporting **keyless (zero-account)** onboarding and seamless transition to authenticated API keys.
+<p align="center">
+  <a href="https://github.com/MENGUEDAVIS/scrapy-context-dev/actions/workflows/ci.yml">
+    <img src="https://github.com/MENGUEDAVIS/scrapy-context-dev/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <img src="https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-2563EB?logo=python&logoColor=white" alt="Python 3.11–3.14" />
+  <img src="https://img.shields.io/badge/Scrapy-2.20%2B-0EA5E9" alt="Scrapy 2.20+" />
+  <img src="https://img.shields.io/badge/License-Apache--2.0-0F172A" alt="License Apache-2.0" />
+  <img src="https://img.shields.io/badge/Auth-Keyless%20%7C%20OAuth%20PKCE%20%7C%20API%20Key-1D4ED8" alt="Progressive Auth" />
+</p>
 
-> **Disclaimer & Transparency:** `scrapy-context-dev` is an **independent community package** developed as part of the Web Intelligence Lab initiative. It is **not** officially maintained by Context.dev or the Scrapy core team. The maintainer (Jerry Davis NDJANA MENGUE) is a Context.dev ambassador; this package is built independently with strict technical neutrality.  
-> **Documentation française :** voir [docs/fr/GUIDE.md](docs/fr/GUIDE.md).
+<p align="center">
+  <strong>Scrape the modern web from Scrapy 2.20+ without babysitting headless browsers — start keyless in 10 seconds, upgrade to OAuth or API keys without rewriting a single spider.</strong>
+</p>
+
+<p align="center">
+  <a href="#-60-second-quickstart-zero-account">Quickstart</a> ·
+  <a href="docs/CLI.md">CLI Reference</a> ·
+  <a href="docs/SETTINGS.md">Settings & Stats</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture & Benchmark</a> ·
+  <a href="docs/DEPLOYMENT.md">CI & Docker</a> ·
+  <a href="README.fr.md">🇫🇷 Version française</a>
+</p>
 
 ---
 
-## 1. Installation
+> **Independent Community Project:** `scrapy-context-dev` is an independent open-source package built under **Web Intelligence Lab**. It is **not** officially maintained by Context.dev or the Scrapy core team. The maintainer (Jerry Davis NDJANA MENGUE) is a Context.dev ambassador; this project stays technically neutral and documents both strengths and trade-offs honestly.
 
-Requires **Python 3.11+** and **Scrapy 2.20+**:
+---
+
+## ✨ Why `scrapy-context-dev`?
+
+- 🎯 **100% Opt-In (`DOWNLOAD_HANDLERS_BY_NAME`)** — Keep Scrapy's blazing-fast native HTTP downloader for static pages, and route only the tricky URLs through Context.dev via `meta={"download_handler": "context_dev"}`.
+- ⚡ **Zero-Account Keyless Onboarding** — Try it immediately with `anonymous` mode (no signup, no API key, never billed).
+- 🔐 **Progressive Authentication (`anonymous` → `oauth` / `api_key` / `auto`)** — Connect your workspace in one command (`scrapy-context auth login`, RFC 8252 PKCE `S256` + OS keyring) or drop in `CONTEXT_DEV_API_KEY` in CI/Docker — **zero spider rewrite**.
+- 🧭 **Scrapy 2.20+ Native Asyncio** — Works seamlessly with pure `asyncio` (`TWISTED_REACTOR_ENABLED = False` + `AsyncCrawlerRunner`) and `AsyncioSelectorReactor`.
+- 🛡️ **Security & Honest HTTP Semantics** — Never forwards Scrapy cookies/auth headers to Context.dev, blocks private/loopback/SSRF targets client-side by default, honors `DOWNLOAD_MAXSIZE`, and never fabricates target HTTP headers or hides target failures.
+- 🚦 **Smart Rate-Limit Retries** — Respects `x-should-retry`, `Retry-After <= 60s`, and never wastes loops on `429 KEYLESS_LIMIT_REACHED` or `402 USAGE_EXCEEDED`.
+
+---
+
+## 🚀 60-Second Quickstart (Zero Account)
 
 ```bash
 pip install scrapy-context-dev
+scrapy-context test
 ```
 
-## 2. Minimal Configuration (Opt-In Only)
-
-Register the handler via Scrapy 2.20's `DOWNLOAD_HANDLERS_BY_NAME` so default Scrapy HTTP requests remain untouched:
+Use it selectively inside any **Scrapy 2.20+** spider:
 
 ```python
-DOWNLOAD_HANDLERS_BY_NAME = {
-    "context_dev": "scrapy_context_dev.ContextDevDownloadHandler",
-}
-CONTEXT_DEV_AUTH_MODE = "anonymous"  # "anonymous" | "api_key" | "auto"
-```
-
-## 3. Quickstart Without an Account (Keyless) & CSS/XPath
-
-```python
+import asyncio
 import scrapy
+from scrapy.crawler import AsyncCrawlerRunner
 
-class ExampleKeylessSpider(scrapy.Spider):
-    name = "example_keyless"
-    custom_settings = {
-        "TWISTED_REACTOR_ENABLED": False,  # or AsyncioSelectorReactor (default in Scrapy 2.20)
-        "DOWNLOAD_HANDLERS_BY_NAME": {
-            "context_dev": "scrapy_context_dev.ContextDevDownloadHandler",
-        },
-        "CONTEXT_DEV_AUTH_MODE": "anonymous",
-    }
+
+class KeylessSpider(scrapy.Spider):
+    name = "keyless_demo"
 
     async def start(self):
+        # Routed through Context.dev (keyless)
         yield scrapy.Request(
             "https://example.com",
             meta={"download_handler": "context_dev"},
@@ -49,68 +69,73 @@ class ExampleKeylessSpider(scrapy.Spider):
 
     def parse(self, response):
         meta = response.meta["context_dev_response"]
-        yield {
-            "url": response.url,
+        print({
             "title": response.css("title::text").get(),
             "first_link": response.urljoin(response.css("a::attr(href)").get() or ""),
             "request_id": meta.request_id,
-            "remaining_quota": meta.rate_limit.remaining,
+            "quota_remaining": meta.rate_limit.remaining,
+        })
+
+
+async def main():
+    runner = AsyncCrawlerRunner(
+        settings={
+            "TWISTED_REACTOR_ENABLED": False,
+            "DOWNLOAD_HANDLERS_BY_NAME": {
+                "context_dev": "scrapy_context_dev.ContextDevDownloadHandler",
+            },
+            "CONTEXT_DEV_AUTH_MODE": "anonymous",
         }
+    )
+    await runner.crawl(KeylessSpider)
+
+
+asyncio.run(main())
 ```
 
-## 4. Mixing Native Scrapy and Context.dev in One Spider
+---
 
-Only requests carrying `meta={"download_handler": "context_dev"}` go through Context.dev. All other requests use Scrapy's native HTTP downloader unchanged (see `examples/mixed_native_and_context_spider.py`).
+## 🔑 Upgrade to Your Account (No Spider Rewrite)
 
-## 5. Asyncio & Twisted Compatibility
+### Option A — Interactive Browser Login (Local Dev)
+```bash
+pip install "scrapy-context-dev[auth]"
+scrapy-context auth login      # Opens browser, PKCE S256, stores token in OS Keychain/Locker/SecretService
+scrapy-context auth status
+```
+Then set `CONTEXT_DEV_AUTH_MODE = "oauth"` (or `"auto"`). Authenticated requests use your workspace credits.
 
-`scrapy-context-dev` works in both official Scrapy 2.20 asyncio modes:
-- **Pure asyncio (no Twisted reactor):** `TWISTED_REACTOR_ENABLED = False` with `AsyncCrawlerRunner` / `AsyncCrawlerProcess`.
-- **Twisted asyncio reactor (default in Scrapy 2.20):** `TWISTED_REACTOR = "twisted.internet.asyncioreactor.AsyncioSelectorReactor"`.
+### Option B — Headless / CI / Docker (Zero Browser, Zero Keyring)
+```bash
+pip install scrapy-context-dev
+export CONTEXT_DEV_API_KEY="ctxt_secret_..."
+```
+Then set `CONTEXT_DEV_AUTH_MODE = "api_key"`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-Incompatible Twisted reactors raise an explicit `ContextDevConfigurationError`; this package never mutates global reactor state.
+### Authentication Modes at a Glance
 
-## 6. Authentication Modes, CLI (`scrapy-context`) & Seamless Transition
+| Mode | Credential Source | Browser / Keyring Needed? | Silent Fallback to Anonymous? |
+|---|---|---|---|
+| `"anonymous"` *(default)* | None (strictly isolated from env & keyring) | No | N/A |
+| `"api_key"` | Setting → `CONTEXT_DEV_API_KEY` → stored key | No (unless stored) | **Never** |
+| `"oauth"` | OS keyring session via `scrapy-context auth login` | Yes (`[auth]`) | **Never** |
+| `"auto"` | Setting → env → stored key → stored OAuth → `anonymous` | Optional | **Never** after auth failure |
 
-| Mode | Behavior |
-|---|---|
-| `"anonymous"` *(default)* | Never reads `CONTEXT_DEV_API_KEY` or OS keyring; sends no `Authorization` header. Basic HTML/Markdown options, rate-limited, never billed. |
-| `"api_key"` | Uses explicit `api_key`, `CONTEXT_DEV_API_KEY`, or key stored via `scrapy-context auth set-key`. Never falls back to anonymous on `401`/`402`. |
-| `"oauth"` | Uses an explicitly authorized OAuth 2.0 PKCE session (`pip install 'scrapy-context-dev[auth]'` + `scrapy-context auth login`). Auto-refreshes rotating tokens atomically; raises `ContextDevReauthRequiredError` if revoked (never opens a browser during a spider). |
-| `"auto"` | Deterministic order: explicit `api_key` → `CONTEXT_DEV_API_KEY` → stored API key → stored OAuth session → `anonymous`. Never falls back after an authenticated error. |
+---
 
-**CLI Commands (`scrapy-context`):**
-- `scrapy-context auth login [--client-id <ctxt_app_...>] [--scope data:execute] [--no-browser]`
-- `scrapy-context auth logout` / `status` / `set-key` (hidden prompt) / `remove-key` / `doctor`
-- `scrapy-context usage` / `scrapy-context test --mode anonymous`
+## 📚 Documentation
 
-To upgrade from keyless to a free Context.dev account (see [Context.dev pricing & credits](https://docs.context.dev/account/credits.md)), authenticate via CLI or set `CONTEXT_DEV_API_KEY` and switch `CONTEXT_DEV_AUTH_MODE` — no spider parsing code changes required.
+- 📘 **[CLI Reference](docs/CLI.md)** — All `scrapy-context` commands (`auth login/logout/status/set-key/remove-key`, `doctor`, `usage`, `test`, `--json`, `NO_COLOR`).
+- ⚙️ **[Settings, `request.meta` & Stats](docs/SETTINGS.md)** — Complete configuration and observability reference.
+- 🏗️ **[Architecture, HTTP Semantics & Benchmark](docs/ARCHITECTURE.md)** — Mermaid flow diagram, synthetic status contract, and honest native vs Context.dev benchmark.
+- 🐳 **[CI/CD & Docker Deployment](docs/DEPLOYMENT.md)** — Headless production setup.
+- 🔒 **[Security Policy](SECURITY.md)** & **[Privacy Policy](PRIVACY.md)** — Local vs remote security boundaries and zero-telemetry guarantee.
+- 🧪 **[Runnable Examples](examples/)** — Keyless spider, mixed native + Context.dev spider, and OAuth + errback spider.
+- 🇫🇷 **[Documentation en français](README.fr.md)** — Guide complet en français.
 
-## 7. Response Metadata, Quotas, Retries & Stats
+---
 
-Every successful response attaches a `ContextDevMetadata` object at `response.meta["context_dev_response"]`:
-- `request_id`, `final_url`, `auth_mode_used`, `cache_status`, `cache_age_ms`
-- `rate_limit` (`limit`, `remaining`, `reset_at`, `retry_after_seconds`, `mode`, `credits_used`)
-- `provider_status_code`, `target_status_code` (`None`), `status_is_synthetic` (`True`), `html_fidelity` (`"rendered_by_context_dev"`)
-- `markdown` (when `CONTEXT_DEV_INCLUDE_MARKDOWN=True`), `page_metadata`, `retries_taken`
+## 🤝 Contributing & License
 
-**Retries (`CONTEXT_DEV_MAX_RETRIES`, default `2`):**
-- Obeys `x-should-retry: true|false` first.
-- Never retries `429 KEYLESS_LIMIT_REACHED`, `429` with `Retry-After > 60s`, `401`, `402`, or `403`.
-- Retries transient `5xx`, `408`, `409`, and short-wait `429` (`Retry-After <= 60s`).
-- Does not double-retry through Scrapy's `RetryMiddleware` (`ContextDevAPIError` / `ContextDevTargetError` route directly to errbacks).
-
-**Scrapy Stats:** `context_dev/requests`, `context_dev/success`, `context_dev/errors`, `context_dev/retries`, `context_dev/credits_used`, `context_dev/rate_limit_remaining`.
-
-## 8. HTTP Limitations, Security & Privacy
-
-- **GET-only:** Non-GET methods (`POST`, `HEAD`, etc.) and non-empty request bodies raise `ContextDevUnsupportedRequestError`.
-- **Synthetic status & headers:** Context.dev `/v1/web/scrape` does not expose raw target HTTP headers or status codes. `HtmlResponse.status` is a synthetic `200` (`status_is_synthetic=True`, flag `context_dev_synthetic_status`). Failed target extractions (`html.success == false`) raise `ContextDevTargetError`.
-- **Privacy & SSRF hygiene:** Scrapy `Cookie`, `Authorization`, and `Proxy-Authorization` headers are **never** forwarded to Context.dev. Non-HTTP(S) schemes, URLs with embedded credentials, and local/private IPs are blocked client-side by default (`CONTEXT_DEV_BLOCK_PRIVATE_URLS=True`). Note that remote DNS resolution and redirects happen inside Context.dev's infrastructure.
-- **Memory guard:** Honors `DOWNLOAD_MAXSIZE` (`ContextDevResponseTooLargeError`).
-
-## 9. Troubleshooting & Maintenance
-
-- **`ContextDevConfigurationError`**: Enable `AsyncioSelectorReactor` or `TWISTED_REACTOR_ENABLED = False`.
-- **`ContextDevAPIError` (401 `KEYLESS_OPTION_REQUIRES_KEY` / 429 `KEYLESS_LIMIT_REACHED`)**: Inspect `exc.signup_url` and `exc.request_id`; configure an API key.
-- See [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [CHANGELOG.md](CHANGELOG.md).
+Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).  
+Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).

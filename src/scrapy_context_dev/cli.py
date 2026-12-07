@@ -263,6 +263,16 @@ def _cmd_test(args: argparse.Namespace, store: CredentialStore | None, *, color:
             print(_fmt(err_line, "31", color=color), file=sys.stderr)
             if exc.signup_url:
                 print(f"Create a free API key: {exc.signup_url}", file=sys.stderr)
+            if exc.error_code in {
+                "KEYLESS_UNAVAILABLE",
+                "KEYLESS_LIMIT_REACHED",
+                "KEYLESS_OPTION_REQUIRES_KEY",
+            }:
+                print(
+                    "Hint: Run 'scrapy-context auth login' (requires [auth]) "
+                    "or set CONTEXT_DEV_API_KEY to continue authenticated.",
+                    file=sys.stderr,
+                )
             return 1
         finally:
             await scraper.aclose()

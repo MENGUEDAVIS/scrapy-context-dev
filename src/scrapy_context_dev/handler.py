@@ -9,7 +9,7 @@ from scrapy import Request
 from scrapy.core.downloader.handlers.base import BaseDownloadHandler
 from scrapy.crawler import Crawler
 from scrapy.http import HtmlResponse, Response
-from scrapy.utils.reactor import is_asyncio_reactor_installed
+from scrapy.utils.asyncio import is_asyncio_available
 
 from .client import (
     DEFAULT_BASE_URL,
@@ -43,7 +43,7 @@ def _check_asyncio_compatibility(crawler: Crawler) -> None:
     try:
         import sys
 
-        if "twisted.internet.reactor" in sys.modules and not is_asyncio_reactor_installed():
+        if "twisted.internet.reactor" in sys.modules and not is_asyncio_available():
             raise ContextDevConfigurationError(
                 "A non-asyncio Twisted reactor is already installed. Configure "
                 "TWISTED_REACTOR='twisted.internet.asyncioreactor.AsyncioSelectorReactor' "

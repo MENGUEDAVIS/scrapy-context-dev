@@ -46,6 +46,34 @@ pip install scrapy-context-dev
 scrapy-context test
 ```
 
+> **Note sur le keyless :** L'accès anonyme dépend des règles anti-abus, VPN/proxy (ex. Cloudflare WARP) et quotas journaliers de Context.dev (`KEYLESS_UNAVAILABLE` / `KEYLESS_LIMIT_REACHED`). Si votre réseau est restreint, basculez en 10 secondes sur votre compte via `scrapy-context auth login` ou `CONTEXT_DEV_API_KEY`.
+
+### Option 1 — Projet Scrapy 2.20+ existant (`settings.py` + `scrapy crawl`)
+
+Ajoutez simplement 3 lignes dans `settings.py` :
+
+```python
+# settings.py
+DOWNLOAD_HANDLERS_BY_NAME = {
+    "context_dev": "scrapy_context_dev.ContextDevDownloadHandler",
+}
+```
+
+Puis activez-le requête par requête dans n'importe quel spider :
+
+```python
+yield scrapy.Request(
+    "https://example.com",
+    meta={
+        "download_handler": "context_dev",
+        "context_dev_include_markdown": True,  # optionnel : remplit meta.markdown
+    },
+    callback=self.parse,
+)
+```
+
+### Option 2 — Script standalone pure `asyncio` (`AsyncCrawlerRunner`)
+
 ```python
 import asyncio
 import scrapy

@@ -27,7 +27,26 @@
 | `download_timeout` / `download_maxsize` | Input | Standard Scrapy per-request timeout / size limit overrides. |
 | `context_dev_response` | Output | `ContextDevMetadata` dataclass attached on every successful `HtmlResponse`. |
 
-## 3. Scrapy Stats Counters
+## 3. Reading `ContextDevMetadata` & Markdown
+
+Every successful `HtmlResponse` returned by `ContextDevDownloadHandler` attaches a typed `ContextDevMetadata` object at `response.meta["context_dev_response"]`:
+
+```python
+def parse(self, response):
+    meta = response.meta["context_dev_response"]
+    yield {
+        "title": response.css("title::text").get(),
+        "markdown": meta.markdown,                  # populated when context_dev_include_markdown=True
+        "auth_mode": meta.auth_mode_used,           # "anonymous" | "api_key" | "oauth"
+        "request_id": meta.request_id,
+        "credits_used": meta.credits_consumed,      # None in anonymous mode
+        "quota_remaining": meta.rate_limit.remaining,
+    }
+```
+
+> **Scrapy 2.20 Gotcha (`TWISTED_REACTOR_ENABLED`):** When using `AsyncCrawlerRunner` in pure-asyncio mode, pass `"TWISTED_REACTOR_ENABLED": False` in `AsyncCrawlerRunner(settings=...)` or your project's `settings.py` — **not** only in `Spider.custom_settings` (Scrapy checks the reactor before applying spider-level settings).
+
+## 4. Scrapy Stats Counters
 - `context_dev/requests`, `context_dev/<mode>_requests`
 - `context_dev/success`, `context_dev/errors`
 - `context_dev/retries`

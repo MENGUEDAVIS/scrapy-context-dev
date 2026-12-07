@@ -1,0 +1,23 @@
+# Contributing to scrapy-context-dev
+
+Thank you for your interest in contributing!
+
+## Development Setup
+```bash
+uv venv --python 3.13
+uv pip install -e . pytest pytest-asyncio respx ruff mypy bandit build twine
+```
+
+## Quality Checks (Required Before PR)
+```bash
+ruff check src tests
+mypy --strict src
+bandit -r src -ll
+pytest
+```
+
+## Guidelines
+- Keep changes focused, minimal, and backward compatible.
+- Never commit real API keys, tokens, cookies, or live scraped private data.
+- Preserve honest HTTP semantics: do not fabricate target HTTP headers or status codes.
+- Disclose AI assistance if used in preparing a pull request.

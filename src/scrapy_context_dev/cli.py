@@ -1,0 +1,404 @@
+"""Command-line interface ``scrapy-context`` for progressive authentication,
+diagnostics, usage inspection, and smoke testing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import getpass
+import importlib.metadata
+import json
+import os
+import sys
+import time
+from collections.abc import Sequence
+from typing import Any, cast
+
+import httpx
+
+from .client import DEFAULT_BASE_URL, AsyncContextDevScraper
+from .models import (
+    AuthMode,
+    ContextDevAPIError,
+    ContextDevError,
+    CredentialStorageUnavailableError,
+)
+from .oauth import (
+    DEFAULT_OAUTH_CLIENT_ID,
+    DEFAULT_OAUTH_SCOPE,
+    OAuthConfig,
+    OAuthTokenManager,
+    run_loopback_login,
+)
+from .storage import CredentialStore, KeyringCredentialStore, try_get_default_store
+
+
+def get_package_version() -> str:
+    try:
+        return importlib.metadata.version("scrapy-context-dev")
+    except importlib.metadata.PackageNotFoundError:
+        return "0.1.0"
+
+
+def _use_color(no_color_flag: bool) -> bool:
+    if no_color_flag or os.environ.get("NO_COLOR") is not None:
+        return False
+    return hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+
+
+def _fmt(text: str, code: str, *, color: bool) -> str:
+    if not color:
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+def _require_store(store: CredentialStore | None) -> CredentialStore:
+    if store is not None:
+        return store
+    return KeyringCredentialStore()
+
+
+def _collect_status(store: CredentialStore | None) -> dict[str, Any]:
+    env_key = bool(os.environ.get("CONTEXT_DEV_API_KEY", "").strip())
+    active_store = store or try_get_default_store()
+    info: dict[str, Any] = {
+        "env_api_key_set": env_key,
+        "keyring_available": active_store is not None,
+        "keyring_backend": active_store.backend_description() if active_store else None,
+        "stored_api_key": False,
+        "oauth_session": None,
+        "default_oauth_client_id": DEFAULT_OAUTH_CLIENT_ID,
+    }
+    if active_store is not None:
+        info["stored_api_key"] = active_store.get_api_key() is not None
+        session = active_store.get_oauth_session()
+        if session is not None:
+            ttl = int(session.expires_at - time.time())
+            info["oauth_session"] = {
+                "valid": ttl > 0,
+                "expires_in_seconds": max(0, ttl),
+                "scope": session.scope,
+                "organization_id": session.organization_id,
+                "client_id": session.client_id,
+            }
+    return info
+
+
+def _cmd_auth_login(args: argparse.Namespace, store: CredentialStore | None, *, color: bool) -> int:
+    client_id = (
+        args.client_id
+        or os.environ.get("CONTEXT_DEV_OAUTH_CLIENT_ID")
+        or DEFAULT_OAUTH_CLIENT_ID
+    )
+    sec_store = _require_store(store)
+    cfg = OAuthConfig(client_id=client_id, scope=args.scope)
+
+    def _show_url(url: str) -> None:
+        print("Open this URL in your browser to authorize Context.dev:")
+        print(url)
+
+    session = run_loopback_login(
+        cfg,
+        sec_store,
+        timeout_seconds=args.timeout,
+        open_browser=not args.no_browser,
+        on_authorize_url=_show_url,
+    )
+    print(_fmt("Connected to Context.dev.", "32;1", color=color))
+    print(f"Scope: {session.scope} | Workspace: {session.organization_id or 'selected'}")
+    print(f"Credentials stored securely in: {sec_store.backend_description()}")
+    print("Note: Authenticated requests use your workspace credits.")
+    return 0
+
+
+def _cmd_auth_logout(
+    args: argparse.Namespace, store: CredentialStore | None, *, color: bool
+) -> int:
+    sec_store = _require_store(store)
+    mgr = OAuthTokenManager(sec_store)
+    revoked = asyncio.run(mgr.revoke_and_logout(force_local=args.force_local))
+    if revoked:
+        print(_fmt("Disconnected OAuth session and cleared stored tokens.", "32", color=color))
+    else:
+        print("No stored OAuth session found.")
+    return 0
+
+
+def _cmd_auth_status(args: argparse.Namespace, store: CredentialStore | None) -> int:
+    data = _collect_status(store)
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return 0
+    print(f"Environment CONTEXT_DEV_API_KEY: {'set' if data['env_api_key_set'] else 'not set'}")
+    if not data["keyring_available"]:
+        print("Secure keyring backend: unavailable (install `scrapy-context-dev[auth]`)")
+        return 0
+    print(f"Secure keyring backend: {data['keyring_backend']}")
+    print(f"Stored API key: {'present' if data['stored_api_key'] else 'none'}")
+    oa = data["oauth_session"]
+    if oa is None:
+        print("Stored OAuth session: none")
+    else:
+        state = (
+            f"valid ({oa['expires_in_seconds']}s remaining)"
+            if oa["valid"]
+            else "access token expired (refreshable)"
+        )
+        print(
+            f"Stored OAuth session: {state} | scope={oa['scope']} "
+            f"| workspace={oa['organization_id'] or 'unknown'}"
+        )
+    return 0
+
+
+def _cmd_auth_set_key(store: CredentialStore | None, *, color: bool) -> int:
+    sec_store = _require_store(store)
+    raw = getpass.getpass("Enter Context.dev API key (hidden): ").strip()
+    if not raw:
+        print("Aborted: empty API key.", file=sys.stderr)
+        return 2
+    sec_store.set_api_key(raw)
+    print(_fmt(f"API key stored securely in {sec_store.backend_description()}.", "32", color=color))
+    return 0
+
+
+def _cmd_auth_remove_key(store: CredentialStore | None) -> int:
+    sec_store = _require_store(store)
+    sec_store.delete_api_key()
+    print("Stored API key removed.")
+    return 0
+
+
+def _cmd_doctor(args: argparse.Namespace, store: CredentialStore | None) -> int:
+    import scrapy
+
+    status = _collect_status(store)
+    payload = {
+        "package_version": get_package_version(),
+        "python": sys.version.split()[0],
+        "scrapy": scrapy.__version__,
+        "httpx": httpx.__version__,
+        "auth": status,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(f"scrapy-context-dev: {payload['package_version']}")
+    print(f"Python: {payload['python']}")
+    print(f"Scrapy: {payload['scrapy']}")
+    print(f"httpx: {payload['httpx']}")
+    return _cmd_auth_status(args, store)
+
+
+def _cmd_usage(args: argparse.Namespace, store: CredentialStore | None) -> int:
+    mode = cast(AuthMode, args.mode)
+    scraper = AsyncContextDevScraper(auth_mode=mode, credential_store=store)
+    if scraper.effective_auth_mode == "anonymous":
+        msg = (
+            "Anonymous (keyless) mode has no organization credit balance. "
+            "Run `scrapy-context test --mode anonymous` to inspect live keyless "
+            "rate-limit headers, or authenticate with an API key / OAuth (`logs:read`) "
+            "to query /org/usage."
+        )
+        if args.json:
+            print(json.dumps({"mode": "anonymous", "usage": None, "message": msg}, indent=2))
+        else:
+            print(msg)
+        asyncio.run(scraper.aclose())
+        return 0
+
+    async def _fetch_usage() -> int:
+        try:
+            headers = await scraper._build_headers()
+            resp = await scraper._client.get(f"{DEFAULT_BASE_URL}/org/usage", headers=headers)
+            if resp.status_code == 403:
+                print(
+                    "HTTP 403: Your current credentials lack the `logs:read` permission "
+                    "required to query /org/usage (scraping with `data:execute` still works).",
+                    file=sys.stderr,
+                )
+                return 1
+            if resp.status_code >= 400:
+                print(f"Failed to retrieve usage (HTTP {resp.status_code}).", file=sys.stderr)
+                return 1
+            print(resp.text)
+            return 0
+        finally:
+            await scraper.aclose()
+
+    return asyncio.run(_fetch_usage())
+
+
+def _cmd_test(args: argparse.Namespace, store: CredentialStore | None, *, color: bool) -> int:
+    mode = cast(AuthMode, args.mode)
+
+    async def _run() -> int:
+        scraper = AsyncContextDevScraper(
+            auth_mode=mode,
+            max_retries=0,
+            timeout=30.0,
+            credential_store=store,
+        )
+        try:
+            html_out, meta = await scraper.scrape(args.url)
+            print(
+                _fmt(
+                    f"OK ({meta.auth_mode_used}) -> {meta.final_url} ({len(html_out)} chars)",
+                    "32;1",
+                    color=color,
+                )
+            )
+            print(
+                f"Rate limit: {meta.rate_limit.remaining}/{meta.rate_limit.limit} "
+                f"(reset={meta.rate_limit.reset_at}) | request_id={meta.request_id}"
+            )
+            if meta.credits_consumed is not None:
+                print(
+                    f"Credits: used={meta.credits_consumed}, remaining={meta.credits_remaining}"
+                )
+            return 0
+        except ContextDevAPIError as exc:
+            err_line = f"API error HTTP {exc.status_code} ({exc.error_code}): {exc}"
+            print(_fmt(err_line, "31", color=color), file=sys.stderr)
+            if exc.signup_url:
+                print(f"Create a free API key: {exc.signup_url}", file=sys.stderr)
+            return 1
+        finally:
+            await scraper.aclose()
+
+    return asyncio.run(_run())
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="scrapy-context",
+        description=(
+            "Independent CLI for scrapy-context-dev (Web Intelligence Lab): "
+            "progressive authentication, diagnostics, usage inspection, and scrape testing."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  scrapy-context test                 # Keyless scrape without an account\n"
+            "  scrapy-context auth login           # Connect Context.dev via OAuth PKCE\n"
+            "  scrapy-context auth status --json   # Inspect active auth configuration\n"
+            "  scrapy-context doctor               # Check Python, Scrapy, and keyring"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_package_version()}",
+    )
+    parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help="Disable ANSI colors (also respects the NO_COLOR environment variable)",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # Top-level version & doctor
+    sub.add_parser("version", help="Print the installed scrapy-context-dev version")
+    doc_p = sub.add_parser("doctor", help="Diagnose Python, Scrapy, keyring, and auth setup")
+    doc_p.add_argument("--json", action="store_true", help="Output diagnostics as JSON")
+
+    # auth subcommands
+    auth_p = sub.add_parser("auth", help="Manage Context.dev credentials (OAuth PKCE / API key)")
+    auth_sub = auth_p.add_subparsers(dest="auth_command", required=True)
+
+    login_p = auth_sub.add_parser(
+        "login",
+        help="Connect your Context.dev account via OAuth 2.0 PKCE (browser loopback)",
+    )
+    login_p.add_argument(
+        "--client-id",
+        default=None,
+        help="Override the default public OAuth client_id (or set CONTEXT_DEV_OAUTH_CLIENT_ID)",
+    )
+    login_p.add_argument(
+        "--scope",
+        default=DEFAULT_OAUTH_SCOPE,
+        help="Space-separated OAuth scopes (default: data:execute)",
+    )
+    login_p.add_argument(
+        "--timeout", type=float, default=300.0, help="Browser callback timeout in seconds"
+    )
+    login_p.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Print the authorization URL without opening a browser",
+    )
+
+    logout_p = auth_sub.add_parser(
+        "logout", help="Revoke the active OAuth session remotely and delete local tokens"
+    )
+    logout_p.add_argument(
+        "--force-local", action="store_true", help="Clear local tokens even if remote revoke fails"
+    )
+
+    status_p = auth_sub.add_parser(
+        "status", help="Show active authentication status (never prints secrets)"
+    )
+    status_p.add_argument("--json", action="store_true", help="Output status as JSON")
+
+    auth_sub.add_parser("set-key", help="Store a Context.dev API key securely (hidden prompt)")
+    auth_sub.add_parser("remove-key", help="Remove the stored API key from the OS keyring")
+
+    adoc_p = auth_sub.add_parser("doctor", help="Diagnose Scrapy, keyring, and auth configuration")
+    adoc_p.add_argument("--json", action="store_true", help="Output diagnostics as JSON")
+
+    usage_p = sub.add_parser(
+        "usage", help="Inspect organization credit usage (requires API key or logs:read scope)"
+    )
+    usage_p.add_argument(
+        "--mode", choices=["anonymous", "api_key", "oauth", "auto"], default="auto"
+    )
+    usage_p.add_argument("--json", action="store_true", help="Output usage as JSON when applicable")
+
+    test_p = sub.add_parser(
+        "test", help="Run a single scrape smoke test and display rate-limit metadata"
+    )
+    test_p.add_argument("--url", default="https://example.com", help="Public HTTP(S) URL to scrape")
+    test_p.add_argument(
+        "--mode", choices=["anonymous", "api_key", "oauth", "auto"], default="anonymous"
+    )
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None, *, store: CredentialStore | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    color = _use_color(bool(getattr(args, "no_color", False)))
+    try:
+        if args.command == "version":
+            print(get_package_version())
+            return 0
+        if args.command == "doctor":
+            return _cmd_doctor(args, store)
+        if args.command == "auth":
+            if args.auth_command == "login":
+                return _cmd_auth_login(args, store, color=color)
+            if args.auth_command == "logout":
+                return _cmd_auth_logout(args, store, color=color)
+            if args.auth_command == "status":
+                return _cmd_auth_status(args, store)
+            if args.auth_command == "set-key":
+                return _cmd_auth_set_key(store, color=color)
+            if args.auth_command == "remove-key":
+                return _cmd_auth_remove_key(store)
+            if args.auth_command == "doctor":
+                return _cmd_doctor(args, store)
+        elif args.command == "usage":
+            return _cmd_usage(args, store)
+        elif args.command == "test":
+            return _cmd_test(args, store, color=color)
+    except (ContextDevError, CredentialStorageUnavailableError, ValueError) as exc:
+        print(_fmt(f"Error: {exc}", "31", color=color), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

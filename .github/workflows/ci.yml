@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv --python 3.13
+      - run: uv pip install -e ".[auth]" ruff mypy bandit
+      - run: uv run ruff check src tests examples
+      - run: uv run mypy --strict src
+      - run: uv run bandit -r src -ll
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Run full test suite (without [auth] extra)
+        run: uv run --isolated --python ${{ matrix.python-version }} --with . --with pytest --with pytest-asyncio --with respx pytest -v
+      - name: Smoke test CLI without [auth]
+        run: uv run --isolated --python ${{ matrix.python-version }} --with . scrapy-context doctor --json
+      - name: Run full test suite (with [auth] extra)
+        run: uv run --isolated --python ${{ matrix.python-version }} --with ".[auth]" --with pytest --with pytest-asyncio --with respx pytest -v
+      - name: Smoke test CLI with [auth]
+        run: uv run --isolated --python ${{ matrix.python-version }} --with ".[auth]" scrapy-context --version
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv run --with build --with twine python -m build
+      - run: uv run --with twine twine check dist/*
+      - name: Verify embedded HTML template in wheel
+        run: |
+          python3 -c '
+          import glob, zipfile
+          whl = glob.glob("dist/*.whl")[0]
+          with zipfile.ZipFile(whl) as z:
+              names = z.namelist()
+              assert "scrapy_context_dev/templates/callback.html" in names, names
+              print("Wheel template verified:", len(names), "files")
+          '

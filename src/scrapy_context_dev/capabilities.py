@@ -203,8 +203,16 @@ def estimate_scrape_credits(
     )
 
 
+@dataclass(frozen=True)
+class CreditReservation:
+    """In-flight budget reservation held while an authenticated request executes."""
+
+    auth_mode: EffectiveAuthMode
+    reserved_credits: int
+
+
 class CreditBudgetTracker:
-    """Explicit client-side budget guard for authenticated crawls."""
+    """Explicit client-side budget guard with atomic in-flight reservation for concurrency."""
 
     def __init__(
         self,
@@ -219,19 +227,18 @@ class CreditBudgetTracker:
         self.actual_credits_used: int = 0
         self.estimated_credits_total: int = 0
         self.auth_requests_sent: int = 0
+        self._in_flight_credits: int = 0
+        self._in_flight_auth_requests: int = 0
 
     def check_before_request(self, estimate: CreditEstimate) -> None:
         """Raise ``ContextDevBudgetExceededError`` before sending a request that breaches limits."""
         if estimate.auth_mode == "anonymous":
             return
 
-        if (
-            self.max_auth_requests is not None
-            and self.auth_requests_sent >= self.max_auth_requests
-        ):
+        total_reqs = self.auth_requests_sent + self._in_flight_auth_requests
+        if self.max_auth_requests is not None and total_reqs >= self.max_auth_requests:
             raise ContextDevBudgetExceededError(
-                f"Authenticated request limit reached ({self.auth_requests_sent}/"
-                f"{self.max_auth_requests}).",
+                f"Authenticated request limit reached ({total_reqs}/{self.max_auth_requests}).",
                 estimated_credits=estimate.estimated_min_credits,
                 actual_credits_used=self.actual_credits_used,
             )
@@ -247,15 +254,45 @@ class CreditBudgetTracker:
                 actual_credits_used=self.actual_credits_used,
             )
 
-        projected = self.actual_credits_used + estimate.estimated_min_credits
+        projected = (
+            self.actual_credits_used + self._in_flight_credits + estimate.estimated_min_credits
+        )
         if self.max_credits_per_crawl is not None and projected > self.max_credits_per_crawl:
             raise ContextDevBudgetExceededError(
                 f"Projected crawl credits ({projected}) would exceed "
                 f"CONTEXT_DEV_MAX_CREDITS_PER_CRAWL ({self.max_credits_per_crawl}; "
-                f"actual used so far: {self.actual_credits_used}).",
+                f"actual used: {self.actual_credits_used}, reserved: {self._in_flight_credits}).",
                 estimated_credits=estimate.estimated_min_credits,
                 actual_credits_used=self.actual_credits_used,
             )
+
+    def reserve_before_request(self, estimate: CreditEstimate) -> CreditReservation:
+        """Synchronously check and reserve budget before awaiting network I/O (prevents TOCTOU)."""
+        self.check_before_request(estimate)
+        if estimate.auth_mode == "anonymous":
+            return CreditReservation(auth_mode="anonymous", reserved_credits=0)
+        reserved = max(0, estimate.estimated_min_credits)
+        self._in_flight_credits += reserved
+        self._in_flight_auth_requests += 1
+        return CreditReservation(auth_mode=estimate.auth_mode, reserved_credits=reserved)
+
+    def release_reservation(self, reservation: CreditReservation) -> None:
+        """Release an in-flight reservation when a request fails before being billed."""
+        if reservation.auth_mode == "anonymous":
+            return
+        self._in_flight_credits = max(0, self._in_flight_credits - reservation.reserved_credits)
+        self._in_flight_auth_requests = max(0, self._in_flight_auth_requests - 1)
+
+    def settle_reservation(
+        self, reservation: CreditReservation, *, actual_credits: int | None
+    ) -> None:
+        """Convert an in-flight reservation into actual settled usage."""
+        self.release_reservation(reservation)
+        self.record_completed_request(
+            auth_mode=reservation.auth_mode,
+            estimated_credits=reservation.reserved_credits,
+            actual_credits=actual_credits,
+        )
 
     def record_completed_request(
         self,
@@ -271,5 +308,4 @@ class CreditBudgetTracker:
         if actual_credits is not None and actual_credits >= 0:
             self.actual_credits_used += actual_credits
         else:
-            # Conservative fallback when provider omits credits_consumed on an auth call
             self.actual_credits_used += max(0, estimated_credits)

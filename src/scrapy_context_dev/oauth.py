@@ -23,8 +23,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
-from .models import ContextDevError, ContextDevReauthRequiredError
-from .storage import CredentialStore, StoredOAuthSession, cross_process_refresh_lock
+from .models import ContextDevError, ContextDevReauthRequiredError, validate_service_url
+from .storage import (
+    CredentialStore,
+    StoredOAuthSession,
+    async_cross_process_refresh_lock,
+)
 
 # Public OAuth 2.0 client_id for "Scrapy Context Integration" (NOT a secret; PKCE S256 only)
 DEFAULT_OAUTH_CLIENT_ID = "ctxt_app_Csw4Wk7WiXTUx9G_WDUoBLNeXZGMt2lWyEPnxCxqg-w"
@@ -212,6 +216,9 @@ def run_loopback_login(
     """
     if config.redirect_host not in ("127.0.0.1", "::1"):
         raise ValueError("Loopback redirect_host must be '127.0.0.1' or '::1' (RFC 8252).")
+    validate_service_url(config.authorize_url, label="OAuth authorize_url")
+    validate_service_url(config.token_url, label="OAuth token_url")
+    validate_service_url(config.revocation_url, label="OAuth revocation_url")
 
     pkce = generate_pkce_pair()
     done_event = threading.Event()
@@ -221,7 +228,7 @@ def run_loopback_login(
 
     def _exchange_and_store(code: str, redirect_uri: str) -> StoredOAuthSession:
         owns_client = http_client is None
-        client = http_client or httpx.Client(timeout=30.0)
+        client = http_client or httpx.Client(timeout=30.0, follow_redirects=False)
         try:
             resp = client.post(
                 config.token_url,
@@ -247,11 +254,20 @@ def run_loopback_login(
         store.set_oauth_session(session)
         return session
 
-    redirect_uri_holder: dict[str, str] = {"uri": ""}
+    redirect_uri_holder: dict[str, str] = {"uri": "", "expected_host": ""}
 
     class _CallbackHandler(http.server.BaseHTTPRequestHandler):
+        timeout = 5.0
+
         def do_GET(self) -> None:  # noqa: N802
             nonlocal already_handled
+            # Prevent DNS rebinding from external browser tabs targeting loopback
+            host_hdr = (self.headers.get("Host") or "").strip().lower()
+            expected_host = redirect_uri_holder["expected_host"].lower()
+            if expected_host and host_hdr != expected_host:
+                self._reply_html(403, "invalid")
+                return
+
             parsed = urlsplit(self.path)
             qs = parse_qs(parsed.query)
             state_vals = qs.get("state")
@@ -313,8 +329,12 @@ def run_loopback_login(
 
     server = http.server.ThreadingHTTPServer((config.redirect_host, 0), _CallbackHandler)
     port = server.server_address[1]
-    redirect_uri = f"http://{config.redirect_host}:{port}{config.redirect_path}"
+    host_display = (
+        f"[{config.redirect_host}]" if ":" in config.redirect_host else config.redirect_host
+    )
+    redirect_uri = f"http://{host_display}:{port}{config.redirect_path}"
     redirect_uri_holder["uri"] = redirect_uri
+    redirect_uri_holder["expected_host"] = f"{host_display}:{port}"
     auth_url = build_authorization_url(config, redirect_uri, pkce)
 
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -417,7 +437,7 @@ class OAuthTokenManager:
     async def _refresh_under_lock(
         self, *, previous: StoredOAuthSession, force_refresh: bool
     ) -> str:
-        with cross_process_refresh_lock():
+        async with async_cross_process_refresh_lock():
             latest = self._store.get_oauth_session()
             if latest is None:
                 raise ContextDevReauthRequiredError(
@@ -431,7 +451,9 @@ class OAuthTokenManager:
                 return latest.access_token
 
             owns_client = self._http_client is None
-            client = self._http_client or httpx.AsyncClient(timeout=30.0)
+            client = self._http_client or httpx.AsyncClient(
+                timeout=30.0, follow_redirects=False
+            )
             try:
                 resp = await client.post(
                     self._token_url,
@@ -472,7 +494,7 @@ class OAuthTokenManager:
             return False
 
         owns_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(timeout=30.0)
+        client = self._http_client or httpx.AsyncClient(timeout=30.0, follow_redirects=False)
         try:
             resp = await client.post(
                 self._revocation_url,

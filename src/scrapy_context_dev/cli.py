@@ -10,6 +10,7 @@ import getpass
 import importlib.metadata
 import json
 import os
+import ssl
 import sys
 import time
 from collections.abc import Sequence
@@ -180,15 +181,34 @@ def _cmd_auth_remove_key(store: CredentialStore | None) -> int:
     return 0
 
 
+def _collect_tls_info() -> dict[str, Any]:
+    ver_info = ssl.OPENSSL_VERSION_INFO[:3]
+    has_tls13 = bool(getattr(ssl, "HAS_TLSv1_3", False))
+    # OpenSSL >= 3.5 ships native hybrid post-quantum ML-KEM (X25519MLKEM768 / FIPS 203)
+    pqc_supported = "openssl" in ssl.OPENSSL_VERSION.lower() and ver_info >= (3, 5, 0)
+    return {
+        "openssl_version": ssl.OPENSSL_VERSION,
+        "tls13_supported": has_tls13,
+        "pqc_hybrid_kem_supported": pqc_supported,
+        "pqc_note": (
+            "Native X25519MLKEM768 (FIPS 203) supported by this OpenSSL build."
+            if pqc_supported
+            else "Upgrade Python's OpenSSL to >= 3.5 for native X25519MLKEM768 hybrid PQC TLS."
+        ),
+    }
+
+
 def _cmd_doctor(args: argparse.Namespace, store: CredentialStore | None) -> int:
     import scrapy
 
     status = _collect_status(store)
+    tls_info = _collect_tls_info()
     payload = {
         "package_version": get_package_version(),
         "python": sys.version.split()[0],
         "scrapy": scrapy.__version__,
         "httpx": httpx.__version__,
+        "tls": tls_info,
         "auth": status,
     }
     if args.json:
@@ -198,6 +218,10 @@ def _cmd_doctor(args: argparse.Namespace, store: CredentialStore | None) -> int:
     print(f"Python: {payload['python']}")
     print(f"Scrapy: {payload['scrapy']}")
     print(f"httpx: {payload['httpx']}")
+    print(
+        f"TLS: {tls_info['openssl_version']} | TLS 1.3={tls_info['tls13_supported']} | "
+        f"PQC hybrid KEM={tls_info['pqc_hybrid_kem_supported']}"
+    )
     return _cmd_auth_status(args, store)
 
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.1] - 2026-12-07
+### Security
+- **Eliminated concurrent budget TOCTOU race:** `CreditBudgetTracker` now reserves in-flight credits and authenticated request slots synchronously before awaiting network I/O (`reserve_before_request`, `settle_reservation`, `release_reservation`).
+- **Enforced HTTPS and disabled redirects for credentialed clients:** `validate_service_url()` rejects non-HTTPS API/OAuth URLs (outside loopback test hosts) and `follow_redirects=False` is explicitly locked on all internal `httpx` clients.
+- **Non-blocking async OAuth refresh lock:** replaced blocking `time.sleep` + `threading.Lock` across `await` with `async_cross_process_refresh_lock()` in `OAuthTokenManager`.
+- **Hardened SSRF URL guard:** `validate_target_url()` now detects and rejects non-canonical IPv4 encodings (decimal `2130706433`, hex `0x7f000001`, octal `0177.0.0.1`, shorthand `127.1`) and IPv4-mapped IPv6 addresses (`::ffff:127.0.0.1`).
+- **OAuth loopback DNS-rebinding & socket timeout hardening:** loopback server verifies exact `Host` header (`127.0.0.1:<port>`) and enforces a 5s socket timeout.
+- **Stricter keyring validation:** `_is_backend_secure()` whitelists OS-native encrypted backends and checks the highest-priority child of `ChainerBackend`.
+- **Memory DoS guard before JSON parsing:** enforces `DEFAULT_MAX_JSON_PAYLOAD_BYTES` (80 MiB) before `response.json()`.
+- **Neutralized active SVG export:** `image/svg+xml` bytes payloads are saved as `.bin` instead of executable `.svg`.
+
+### Added
+- `scrapy-context doctor` now reports OpenSSL version, TLS 1.3 availability, and hybrid post-quantum KEM (`X25519MLKEM768` / OpenSSL >= 3.5) support.
+
 ## [0.2.0] - 2026-12-07
 ### Added
 - Official `/v1/web/scrape` capability catalog (`SCRAPE_CAPABILITIES`, `normalize_formats`, `scrapy-context capabilities [--json]`) aligned with Context.dev OpenAPI 3.1.0 (9 formats: `html`, `markdown`, `screenshot`, `bytes`, `json`, `images`, `highlights`, `parse`, `product`).

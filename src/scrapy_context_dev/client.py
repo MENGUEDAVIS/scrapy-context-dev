@@ -16,6 +16,7 @@ import httpx
 
 from .capabilities import (
     CreditBudgetTracker,
+    CreditReservation,
     estimate_scrape_credits,
     normalize_formats,
 )
@@ -31,6 +32,7 @@ from .models import (
     RateLimitInfo,
     parse_retry_after,
     validate_json_schema,
+    validate_service_url,
     validate_target_url,
 )
 from .oauth import DEFAULT_REVOCATION_URL, DEFAULT_TOKEN_URL, OAuthTokenManager
@@ -39,6 +41,7 @@ from .storage import CredentialStore, try_get_default_store
 DEFAULT_BASE_URL = "https://api.context.dev/v1"
 DEFAULT_TIMEOUT = 120.0
 DEFAULT_MAX_RETRIES = 2
+DEFAULT_MAX_JSON_PAYLOAD_BYTES = 80 * 1024 * 1024  # 80 MiB JSON memory guard
 _MAX_AUTO_RETRY_AFTER = 60.0
 
 
@@ -108,10 +111,16 @@ class AsyncContextDevScraper:
         if auth_mode not in ("anonymous", "api_key", "oauth", "auto"):
             raise ValueError(f"Unsupported auth_mode: {auth_mode!r}")
 
+        validated_base = validate_service_url(base_url, label="CONTEXT_DEV_BASE_URL")
+        validated_token_url = validate_service_url(oauth_token_url, label="oauth_token_url")
+        validated_revocation_url = validate_service_url(
+            oauth_revocation_url, label="oauth_revocation_url"
+        )
+
         self._owns_client: bool = http_client is None
         self._client: httpx.AsyncClient = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(timeout, connect=15.0),
-            follow_redirects=True,
+            follow_redirects=False,
         )
 
         resolved_key: str | None = None
@@ -147,8 +156,8 @@ class AsyncContextDevScraper:
                 )
             token_manager = OAuthTokenManager(
                 store,
-                token_url=oauth_token_url,
-                revocation_url=oauth_revocation_url,
+                token_url=validated_token_url,
+                revocation_url=validated_revocation_url,
                 http_client=self._client,
             )
             effective_mode = "oauth"
@@ -178,7 +187,7 @@ class AsyncContextDevScraper:
         self.effective_auth_mode: EffectiveAuthMode = effective_mode
         self._api_key: str | None = resolved_key
         self._token_manager: OAuthTokenManager | None = token_manager
-        self.base_url: str = base_url.rstrip("/")
+        self.base_url: str = validated_base.rstrip("/")
         self.max_retries: int = max(0, max_retries)
         self.block_private_urls: bool = block_private_urls
 
@@ -276,46 +285,68 @@ class AsyncContextDevScraper:
             has_actions=has_actions,
             has_pdf_ocr=has_pdf_ocr,
         )
-        if budget_tracker is not None:
-            budget_tracker.check_before_request(estimate)
+        reservation: CreditReservation | None = (
+            budget_tracker.reserve_before_request(estimate)
+            if budget_tracker is not None
+            else None
+        )
 
         endpoint = f"{self.base_url}/web/scrape"
-        headers = await self._build_headers()
-        oauth_refreshed_on_401 = False
+        try:
+            headers = await self._build_headers()
+            oauth_refreshed_on_401 = False
 
-        attempt = 0
-        while True:
-            post_kwargs: dict[str, Any] = {"json": payload, "headers": headers}
-            if request_timeout is not None:
-                connect_t = min(15.0, request_timeout)
-                post_kwargs["timeout"] = httpx.Timeout(request_timeout, connect=connect_t)
-            try:
-                response = await self._client.post(endpoint, **post_kwargs)
-            except (httpx.TimeoutException, httpx.NetworkError):
-                if attempt < self.max_retries:
-                    await asyncio.sleep(_retry_delay(attempt))
+            attempt = 0
+            while True:
+                post_kwargs: dict[str, Any] = {"json": payload, "headers": headers}
+                if request_timeout is not None:
+                    connect_t = min(15.0, request_timeout)
+                    post_kwargs["timeout"] = httpx.Timeout(request_timeout, connect=connect_t)
+                try:
+                    response = await self._client.post(endpoint, **post_kwargs)
+                except (httpx.TimeoutException, httpx.NetworkError):
+                    if attempt < self.max_retries:
+                        await asyncio.sleep(_retry_delay(attempt))
+                        attempt += 1
+                        continue
+                    raise
+
+                if response.status_code < 400:
+                    break
+
+                # On 401 in OAuth mode: force a single refresh & retry once (never fall back)
+                if (
+                    response.status_code == 401
+                    and self.effective_auth_mode == "oauth"
+                    and not oauth_refreshed_on_401
+                ):
+                    oauth_refreshed_on_401 = True
+                    headers = await self._build_headers(force_oauth_refresh=True)
+                    continue
+
+                if attempt < self.max_retries and _should_retry(response):
+                    await asyncio.sleep(_retry_delay(attempt, response))
                     attempt += 1
                     continue
-                raise
+                self._raise_api_error(response, retries_taken=attempt)
 
-            if response.status_code < 400:
-                break
-
-            # On 401 in OAuth mode: force a single refresh & retry once (never fall back to anon)
-            if (
-                response.status_code == 401
-                and self.effective_auth_mode == "oauth"
-                and not oauth_refreshed_on_401
-            ):
-                oauth_refreshed_on_401 = True
-                headers = await self._build_headers(force_oauth_refresh=True)
-                continue
-
-            if attempt < self.max_retries and _should_retry(response):
-                await asyncio.sleep(_retry_delay(attempt, response))
-                attempt += 1
-                continue
-            self._raise_api_error(response, retries_taken=attempt)
+            # Guard RAM before JSON parsing
+            content_len_hdr = response.headers.get("content-length")
+            if content_len_hdr and content_len_hdr.strip().isdigit():
+                if int(content_len_hdr.strip()) > DEFAULT_MAX_JSON_PAYLOAD_BYTES:
+                    raise ContextDevResponseTooLargeError(
+                        "Context.dev JSON response Content-Length exceeds maximum safe size "
+                        f"({DEFAULT_MAX_JSON_PAYLOAD_BYTES} bytes)."
+                    )
+            if len(response.content) > DEFAULT_MAX_JSON_PAYLOAD_BYTES:
+                raise ContextDevResponseTooLargeError(
+                    f"Context.dev JSON response ({len(response.content)} bytes) exceeds "
+                    f"maximum safe size ({DEFAULT_MAX_JSON_PAYLOAD_BYTES} bytes)."
+                )
+        except BaseException:
+            if budget_tracker is not None and reservation is not None:
+                budget_tracker.release_reservation(reservation)
+            raise
 
         rate_limit = RateLimitInfo.from_headers(response.headers)
         data = response.json()
@@ -470,15 +501,11 @@ class AsyncContextDevScraper:
             and isinstance(key_meta.get("credits_consumed"), int)
             else None
         )
-        if budget_tracker is not None:
+        if budget_tracker is not None and reservation is not None:
             actual_for_budget = (
                 credits_consumed if credits_consumed is not None else rate_limit.credits_used
             )
-            budget_tracker.record_completed_request(
-                auth_mode=self.effective_auth_mode,
-                estimated_credits=estimate.estimated_min_credits,
-                actual_credits=actual_for_budget,
-            )
+            budget_tracker.settle_reservation(reservation, actual_credits=actual_for_budget)
 
         metadata = ContextDevMetadata(
             request_id=str(data.get("request_id") or rate_limit.request_id or "") or None,

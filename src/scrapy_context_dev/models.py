@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import socket
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -275,10 +276,22 @@ def validate_target_url(url: str, *, block_private_urls: bool = True) -> None:
         raise ContextDevUnsupportedRequestError(
             f"Refusing to send local/private hostname {host!r} to Context.dev."
         )
+
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return
+        # Catch non-canonical IPv4 forms (decimal 2130706433, hex 0x7f000001, octal 0177.0.0.1,
+        # shorthand 127.1) via local-only inet_aton parsing (no DNS lookup).
+        try:
+            packed = socket.inet_aton(host)
+            ip = ipaddress.IPv4Address(packed)
+        except OSError:
+            return
+
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+
     if (
         ip.is_private
         or ip.is_loopback
@@ -290,6 +303,25 @@ def validate_target_url(url: str, *, block_private_urls: bool = True) -> None:
         raise ContextDevUnsupportedRequestError(
             f"Refusing to send non-public IP address {host!r} to Context.dev."
         )
+
+
+def validate_service_url(url: str, *, label: str = "service URL") -> str:
+    """Require HTTPS for Context.dev API/OAuth endpoints (HTTP allowed only for loopback tests)."""
+    cleaned = url.strip()
+    parsed = urlsplit(cleaned)
+    if parsed.username is not None or parsed.password is not None:
+        raise ContextDevConfigurationError(
+            f"{label} must not contain embedded credentials."
+        )
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme == "https" and host:
+        return cleaned
+    if parsed.scheme == "http" and host in ("127.0.0.1", "::1", "localhost"):
+        return cleaned
+    raise ContextDevConfigurationError(
+        f"Insecure or invalid {label} {url!r}: HTTPS is required to protect API keys "
+        "and OAuth tokens in transit."
+    )
 
 
 MAX_JSON_SCHEMA_BYTES = 50 * 1024  # 50 KB per Context.dev OpenAPI jsonParams.schema

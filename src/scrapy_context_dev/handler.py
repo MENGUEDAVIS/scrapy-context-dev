@@ -191,7 +191,17 @@ class ContextDevDownloadHandler(BaseDownloadHandler):
                 preview_fmts["json"] = True
             if highlights_query is not None:
                 preview_fmts["highlights"] = True
-            est = estimate_scrape_credits(self._scraper.effective_auth_mode, preview_fmts)
+            has_actions = False
+            if extra_params:
+                if isinstance(extra_params.get("formats"), Mapping):
+                    for fk, fv in extra_params["formats"].items():
+                        if fv:
+                            preview_fmts[str(fk).strip().lower()] = True
+                if isinstance(extra_params.get("sharedParams"), Mapping):
+                    has_actions = bool(extra_params["sharedParams"].get("actions"))
+            est = estimate_scrape_credits(
+                self._scraper.effective_auth_mode, preview_fmts, has_actions=has_actions
+            )
             if est.paid_modifiers:
                 logger.warning(
                     "Context.dev paid format modifier(s) enabled for %s: %s "

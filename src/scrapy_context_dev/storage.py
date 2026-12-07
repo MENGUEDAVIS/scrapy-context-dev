@@ -4,12 +4,13 @@ and cross-platform (POSIX + Windows) inter-process lock for OAuth refresh rotati
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -110,18 +111,32 @@ class MemoryCredentialStore:
         return "in-memory (test)"
 
 
+_TRUSTED_OS_BACKEND_HINTS: tuple[str, ...] = (
+    "keyring.backends.macos",
+    "keyring.backends.windows",
+    "keyring.backends.secretservice",
+    "keyring.backends.kwallet",
+    "keyring.backends.libsecret",
+    "winvault",
+)
+
+
 def _is_backend_secure(backend: Any) -> bool:
-    """Validate that a keyring backend is genuinely secure (handles chained backends)."""
+    """Validate that the active keyring backend is a trusted OS-native encrypted store."""
     cls_name = type(backend).__name__.lower()
     mod_name = type(backend).__module__.lower()
+    full_name = f"{mod_name}.{cls_name}"
 
-    # Explicitly handle ChainerBackend by inspecting its active child backends
+    # For ChainerBackend, inspect the highest-priority child that actually stores secrets
     if "chainer" in cls_name and hasattr(backend, "backends"):
-        children = getattr(backend, "backends", ())
-        return any(_is_backend_secure(child) for child in children)
+        children = list(getattr(backend, "backends", ()))
+        if not children:
+            return False
+        children.sort(key=lambda b: getattr(b, "priority", 0.0), reverse=True)
+        return _is_backend_secure(children[0])
 
-    # Reject fail, null, and plaintext backends by class/module and priority
-    if any(bad in cls_name or bad in mod_name for bad in ("fail", "null", "plaintext")):
+    # Explicitly reject fail, null, and plaintext backends
+    if any(bad in full_name for bad in ("fail", "null", "plaintext")):
         return False
 
     try:
@@ -139,7 +154,7 @@ def _is_backend_secure(backend: Any) -> bool:
     except Exception:
         pass
 
-    return True
+    return any(hint in full_name for hint in _TRUSTED_OS_BACKEND_HINTS)
 
 
 class KeyringCredentialStore:
@@ -315,3 +330,75 @@ def cross_process_refresh_lock(
                 yield
         finally:
             os.close(fd)
+
+
+@contextlib.asynccontextmanager
+async def async_cross_process_refresh_lock(
+    lock_name: str = "oauth-refresh.lock",
+    *,
+    lock_dir: Path | None = None,
+    timeout_seconds: float = 30.0,
+) -> AsyncIterator[None]:
+    """Non-blocking asyncio variant of ``cross_process_refresh_lock``.
+
+    Uses ``await asyncio.sleep(0.02)`` instead of blocking ``time.sleep`` and never holds a
+    ``threading.Lock`` across an ``await`` boundary.
+    """
+    directory = lock_dir if lock_dir is not None else _private_lock_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / lock_name
+    if lock_path.is_symlink():
+        raise CredentialStorageUnavailableError(
+            f"Refusing to use symlink lock file: {lock_path}"
+        )
+
+    flags = os.O_CREAT | os.O_RDWR
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        if os.name == "posix":
+            import fcntl
+
+            deadline = time.monotonic() + timeout_seconds
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError as exc:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            "Timed out waiting for cross-process OAuth refresh lock."
+                        ) from exc
+                    await asyncio.sleep(0.02)
+            try:
+                yield
+            finally:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        elif os.name == "nt":
+            import msvcrt
+
+            deadline = time.monotonic() + timeout_seconds
+            while True:
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            "Timed out waiting for cross-process OAuth refresh lock."
+                        ) from exc
+                    await asyncio.sleep(0.02)
+            try:
+                yield
+            finally:
+                with contextlib.suppress(OSError):
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+        else:
+            yield
+    finally:
+        os.close(fd)

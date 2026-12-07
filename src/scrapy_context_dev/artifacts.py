@@ -31,7 +31,7 @@ _SAFE_MIME_TO_EXT: dict[str, str] = {
     "image/jpeg": ".jpg",
     "image/webp": ".webp",
     "image/gif": ".gif",
-    "image/svg+xml": ".svg",
+    "image/svg+xml": ".bin",  # Avoid storing active SVG scripts as executable .svg files
     "text/html": ".html",
     "text/plain": ".txt",
     "text/csv": ".csv",

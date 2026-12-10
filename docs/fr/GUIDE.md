@@ -1,5 +1,8 @@
 # Guide utilisateur (Français) — `scrapy-context-dev`
 
+> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. Ces outils appellent Context.dev quand une page a besoin d'un navigateur rendu, de Markdown ou d'une extraction structurée. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
+
+
 `scrapy-context-dev` est un **Download Handler Scrapy 2.20+** indépendant et non officiel intégrant Context.dev (`/v1/web/scrape`) dans vos spiders Scrapy.
 
 ## Installation & Quickstart sans compte

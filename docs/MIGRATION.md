@@ -1,5 +1,8 @@
 # Migration Guide (v0.1.x → v0.2.0)
 
+> **Context.dev supports this work** through its ambassador program. These tools call Context.dev when a page needs a rendered browser, Markdown, or structured extraction. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
+
+
 `scrapy-context-dev v0.2.0` is **100% backward compatible** with existing `v0.1.0` and `v0.1.1` spiders.
 
 ## What stays unchanged

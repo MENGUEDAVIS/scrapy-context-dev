@@ -5,7 +5,9 @@ retry, observability, and security tests for scrapy-context-dev.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -413,3 +415,121 @@ async def test_scrapy_220_pure_asyncio_mixed_requests_and_errback() -> None:
     assert {"kind": "native", "text": "native-ok"} in collected
     assert {"kind": "context_dev", "h1": "Bonjour 🌍"} in collected
     assert errbacks == ["ContextDevAPIError"]
+
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+_ZERO_MATCHES_HTML = (_FIXTURES / "rendered_zero_matches.html").read_text(encoding="utf-8")
+_KEYLESS_LIMIT_BODY = json.loads(
+    (_FIXTURES / "keyless_limit_reached.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.asyncio
+async def test_zero_matches_reach_parse_keyless_limit_reaches_errback() -> None:
+    """A rendered page with no selector hits is a real empty parse result.
+
+    ``KEYLESS_LIMIT_REACHED`` must reach the errback and must not be recorded
+    as that empty result.
+    """
+    from scrapy.selector import Selector
+
+    assert Selector(text=_ZERO_MATCHES_HTML).css(".quote .text::text").getall() == []
+    assert _KEYLESS_LIMIT_BODY["error_code"] == "KEYLESS_LIMIT_REACHED"
+
+    parsed: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    stats_snapshot: dict[str, Any] = {}
+
+    class ZeroVsQuotaSpider(scrapy.Spider):
+        name = "zero_vs_quota"
+
+        async def start(self) -> Any:
+            yield scrapy.Request(
+                "https://quotes.example/empty",
+                meta={"download_handler": "context_dev"},
+                callback=self.parse,
+                errback=self.on_error,
+            )
+            yield scrapy.Request(
+                "https://quotes.example/quota",
+                meta={"download_handler": "context_dev"},
+                callback=self.parse,
+                errback=self.on_error,
+            )
+
+        def parse(self, response: scrapy.http.Response) -> None:
+            quotes = response.css(".quote .text::text").getall()
+            parsed.append(
+                {
+                    "url": response.url,
+                    "quotes": len(quotes),
+                    "title": response.css("title::text").get(),
+                }
+            )
+
+        def on_error(self, failure: Any) -> None:
+            exc = failure.value
+            errors.append(
+                {
+                    "url": failure.request.url,
+                    "type": type(exc).__name__,
+                    "error_code": getattr(exc, "error_code", None),
+                    "request_id": getattr(exc, "request_id", None),
+                    "message": str(exc),
+                }
+            )
+
+        def closed(self, reason: str) -> None:
+            assert self.crawler.stats is not None
+            stats_snapshot["reason"] = reason
+            stats_snapshot["success"] = self.crawler.stats.get_value("context_dev/success")
+            stats_snapshot["quota_errors"] = self.crawler.stats.get_value(
+                "context_dev/error_codes/KEYLESS_LIMIT_REACHED"
+            )
+
+    settings = {
+        "TWISTED_REACTOR_ENABLED": False,
+        "LOG_LEVEL": "ERROR",
+        "ROBOTSTXT_OBEY": False,
+        "DOWNLOAD_HANDLERS_BY_NAME": {
+            "context_dev": "scrapy_context_dev.ContextDevDownloadHandler",
+        },
+        "CONTEXT_DEV_AUTH_MODE": "anonymous",
+        "CONTEXT_DEV_MAX_RETRIES": 2,
+    }
+
+    with respx.mock:
+
+        def _handler(req: httpx.Request) -> httpx.Response:
+            body = json.loads(req.content)
+            if body["url"].endswith("/quota"):
+                return httpx.Response(429, json=_KEYLESS_LIMIT_BODY)
+            return httpx.Response(
+                200,
+                json=_ok_payload(url=body["url"], html=_ZERO_MATCHES_HTML),
+            )
+
+        route = respx.post(SCRAPE_URL).mock(side_effect=_handler)
+        runner = AsyncCrawlerRunner(settings=settings)
+        await runner.crawl(ZeroVsQuotaSpider)
+
+    assert route.call_count == 2
+    assert parsed == [
+        {
+            "url": "https://quotes.example/empty",
+            "quotes": 0,
+            "title": "Quotes to Scrape — empty catalog",
+        }
+    ]
+    assert errors == [
+        {
+            "url": "https://quotes.example/quota",
+            "type": "ContextDevAPIError",
+            "error_code": "KEYLESS_LIMIT_REACHED",
+            "request_id": "req-keyless-limit-fixture",
+            "message": "Anonymous keyless quota reached for this network.",
+        }
+    ]
+    assert stats_snapshot["reason"] == "finished"
+    assert stats_snapshot["success"] == 1
+    assert stats_snapshot["quota_errors"] == 1

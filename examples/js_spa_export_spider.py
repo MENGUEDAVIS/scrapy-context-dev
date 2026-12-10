@@ -5,6 +5,12 @@ Demonstrates:
 - ``ContextDevDownloadHandler`` renders the DOM (10 quotes), extracts Markdown, and
   automatically saves a structured bundle (``page.html``, ``page.md``, ``metadata.json``)
   into ``./scraped_output/<domain>/<timestamp>_<slug>/`` when ``CONTEXT_DEV_SAVE_DIR`` is set.
+- A rendered page that really has zero ``.quote`` matches still calls ``parse_rendered``
+  and reports ``0``. ``KEYLESS_LIMIT_REACHED`` calls ``on_context_error`` and is not
+  reported as that empty result. Offline proof lives in
+  ``tests/fixtures/rendered_zero_matches.html``,
+  ``tests/fixtures/keyless_limit_reached.json``, and
+  ``test_zero_matches_reach_parse_keyless_limit_reaches_errback``.
 """
 
 from __future__ import annotations
@@ -16,6 +22,8 @@ from typing import Any
 import scrapy
 from scrapy.crawler import AsyncCrawlerRunner
 from scrapy.http import Response
+
+from scrapy_context_dev import ContextDevAPIError
 
 
 class JsSpaExportSpider(scrapy.Spider):
@@ -33,6 +41,7 @@ class JsSpaExportSpider(scrapy.Spider):
                 "context_dev_include_markdown": True,
             },
             callback=self.parse_rendered,
+            errback=self.on_context_error,
         )
 
     def parse_native(self, response: Response) -> None:
@@ -54,7 +63,21 @@ class JsSpaExportSpider(scrapy.Spider):
             "first_quote": quotes[0] if quotes else None,
             "markdown_chars": len(meta.markdown or ""),
             "saved_path": saved_path,
+            "empty_catalog": len(quotes) == 0,
         }
+
+    def on_context_error(self, failure: Any) -> None:
+        exc = failure.value
+        request = getattr(failure, "request", None)
+        url = request.url if request is not None else "?"
+        if isinstance(exc, ContextDevAPIError) and exc.error_code == "KEYLESS_LIMIT_REACHED":
+            self.logger.error(
+                "Context.dev KEYLESS_LIMIT_REACHED for %s. Not an empty catalog. request_id=%s",
+                url,
+                exc.request_id,
+            )
+            return
+        self.logger.error("Context.dev request failed for %s: %s", url, exc)
 
 
 async def main() -> None:

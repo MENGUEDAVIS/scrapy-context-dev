@@ -42,6 +42,8 @@ scraped/quotes.toscrape.com/20261207-104500_js/
 └── metadata.json
 ```
 
+A `KEYLESS_LIMIT_REACHED` response does not create that folder. The command prints the API error on stderr and exits `1`. An empty selector result is a different outcome: it only happens after a successful render, inside a spider `parse` callback.
+
 ### 2. Interactive OAuth login (uses built-in public `client_id`)
 ```bash
 pip install "scrapy-context-dev[auth]"

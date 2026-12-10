@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- Offline fixtures for the zero-match comparison: `tests/fixtures/rendered_zero_matches.html` (a rendered page with no `.quote` matches) and `tests/fixtures/keyless_limit_reached.json`.
+- `test_zero_matches_reach_parse_keyless_limit_reaches_errback`: a successful empty catalog reaches `parse` with `quotes == 0`, while `429 KEYLESS_LIMIT_REACHED` reaches the errback once and is not counted as that empty result.
+
+### Changed
+- `examples/keyless_spider.py`, `examples/js_spa_export_spider.py`, and the README quickstart now attach an errback that reports `KEYLESS_LIMIT_REACHED` as a quota failure.
+
 ## [0.2.2] - 2026-12-07
 ### Fixed
 - Gracefully translate OS keyring lock/access errors (`keyring.errors.KeyringError` / `KeyringLocked`, e.g. macOS Keychain `-128`) into `CredentialStorageUnavailableError` instead of raw tracebacks.

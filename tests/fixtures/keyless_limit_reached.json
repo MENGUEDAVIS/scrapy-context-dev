@@ -1,0 +1,6 @@
+{
+  "error_code": "KEYLESS_LIMIT_REACHED",
+  "message": "Anonymous keyless quota reached for this network.",
+  "request_id": "req-keyless-limit-fixture",
+  "signup_url": "https://www.context.dev/signup"
+}

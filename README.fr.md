@@ -49,6 +49,8 @@ scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown
 ```
 
 > **Note sur le keyless :** L'accès anonyme dépend des règles anti-abus, VPN/proxy (ex. Cloudflare WARP) et quotas journaliers de Context.dev (`KEYLESS_UNAVAILABLE` / `KEYLESS_LIMIT_REACHED`). Si votre réseau est restreint, basculez en 10 secondes sur votre compte via `scrapy-context auth login` ou `CONTEXT_DEV_API_KEY`.
+>
+> **Page vide et quota :** une page rendue sans aucune correspondance de sélecteur appelle quand même `parse`. `429 KEYLESS_LIMIT_REACHED` lève `ContextDevAPIError` et part dans `errback`. Ce n'est pas une `HtmlResponse` vide. Voir `examples/keyless_spider.py`.
 
 ### Option 1 — Projet Scrapy 2.20+ existant (`settings.py` + `scrapy crawl`)
 
@@ -82,6 +84,9 @@ import scrapy
 from scrapy.crawler import AsyncCrawlerRunner
 
 
+from scrapy_context_dev import ContextDevAPIError
+
+
 class KeylessSpider(scrapy.Spider):
     name = "keyless_demo"
 
@@ -89,11 +94,20 @@ class KeylessSpider(scrapy.Spider):
         yield scrapy.Request(
             "https://example.com",
             meta={"download_handler": "context_dev"},
+            callback=self.parse,
+            errback=self.on_error,
         )
 
     def parse(self, response):
         meta = response.meta["context_dev_response"]
         print(response.css("title::text").get(), meta.rate_limit.remaining)
+
+    def on_error(self, failure):
+        exc = failure.value
+        if isinstance(exc, ContextDevAPIError) and exc.error_code == "KEYLESS_LIMIT_REACHED":
+            print("KEYLESS_LIMIT_REACHED : quota anonyme épuisé, pas une page vide :", exc)
+            return
+        print("Requête en échec :", exc)
 
 
 async def main():
@@ -138,7 +152,7 @@ Configurez `CONTEXT_DEV_AUTH_MODE = "api_key"`. Voir [docs/DEPLOYMENT.md](docs/D
 - 📘 **[Référence CLI](docs/CLI.md)** (`capabilities`, `scrape`, `test`, `auth`, `doctor`, `usage`)
 - ⚙️ **[Réglages, formats avancés & budgets crédits](docs/SETTINGS.md)**
 - 🔄 **[Guide de migration v0.1.x → v0.2.0](docs/MIGRATION.md)** & **[Dépannage](docs/TROUBLESHOOTING.md)**
-- 🧪 **[Exemples exécutables](examples/)** (`js_spa_export_spider.py`, `advanced_extraction_spider.py`, `oauth_and_errback_spider.py`)
+- 🧪 **[Exemples exécutables](examples/)** (`keyless_spider.py` avec errback `KEYLESS_LIMIT_REACHED`, `js_spa_export_spider.py`, `advanced_extraction_spider.py`, `oauth_and_errback_spider.py`)
 
 ---
 

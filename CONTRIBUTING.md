@@ -20,4 +20,5 @@ pytest
 - Keep changes focused, minimal, and backward compatible.
 - Never commit real API keys, tokens, cookies, or live scraped private data.
 - Preserve honest HTTP semantics: do not fabricate target HTTP headers or status codes.
+- Keep `KEYLESS_LIMIT_REACHED` on the errback path. A rendered page with zero selector matches is the only case that may report an empty extraction from `parse`.
 - Disclose AI assistance if used in preparing a pull request.

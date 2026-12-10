@@ -52,6 +52,8 @@ scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown
 ```
 
 > **Keyless note:** Anonymous keyless access is subject to Context.dev's IP, VPN/proxy (e.g., Cloudflare WARP), and daily quota policies (`KEYLESS_UNAVAILABLE` / `KEYLESS_LIMIT_REACHED`). If restricted on your network, switch to your own account in 10 seconds with `scrapy-context auth login` or `CONTEXT_DEV_API_KEY`.
+>
+> **Empty page vs quota:** a rendered page with zero selector matches still calls `parse`. `429 KEYLESS_LIMIT_REACHED` raises `ContextDevAPIError` and calls `errback`. It is not delivered as an empty `HtmlResponse`. See `examples/keyless_spider.py`.
 
 ### Option 1 — Existing Scrapy 2.20+ Project (`settings.py` + `scrapy crawl`)
 
@@ -85,6 +87,9 @@ import scrapy
 from scrapy.crawler import AsyncCrawlerRunner
 
 
+from scrapy_context_dev import ContextDevAPIError
+
+
 class KeylessSpider(scrapy.Spider):
     name = "keyless_demo"
 
@@ -93,6 +98,8 @@ class KeylessSpider(scrapy.Spider):
         yield scrapy.Request(
             "https://example.com",
             meta={"download_handler": "context_dev"},
+            callback=self.parse,
+            errback=self.on_error,
         )
 
     def parse(self, response):
@@ -103,6 +110,13 @@ class KeylessSpider(scrapy.Spider):
             "request_id": meta.request_id,
             "quota_remaining": meta.rate_limit.remaining,
         })
+
+    def on_error(self, failure):
+        exc = failure.value
+        if isinstance(exc, ContextDevAPIError) and exc.error_code == "KEYLESS_LIMIT_REACHED":
+            print("KEYLESS_LIMIT_REACHED is a quota failure, not an empty page:", exc)
+            return
+        print("Request failed:", exc)
 
 
 async def main():
@@ -159,7 +173,7 @@ Then set `CONTEXT_DEV_AUTH_MODE = "api_key"`. See [docs/DEPLOYMENT.md](docs/DEPL
 - 🐳 **[CI/CD & Docker Deployment](docs/DEPLOYMENT.md)** — Headless production setup.
 - 🔄 **[Migration Guide (v0.1.x → v0.2.0)](docs/MIGRATION.md)** & **[Troubleshooting](docs/TROUBLESHOOTING.md)**
 - 🔒 **[Security Policy](SECURITY.md)** & **[Privacy Policy](PRIVACY.md)** — Local vs remote security boundaries, binary artifact validation, and zero-telemetry guarantee.
-- 🧪 **[Runnable Examples](examples/)** — Keyless spider, JS SPA export spider, advanced screenshot + JSON schema + budget spider, and OAuth + errback spider.
+- 🧪 **[Runnable Examples](examples/)** — Keyless spider with a `KEYLESS_LIMIT_REACHED` errback, JS SPA export spider, advanced screenshot + JSON schema + budget spider, and OAuth + errback spider.
 - 🇫🇷 **[Documentation en français](README.fr.md)** — Guide complet en français.
 
 ---

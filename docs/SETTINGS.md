@@ -67,3 +67,8 @@ def parse(self, response):
 - `context_dev/credits_used` (never double-counted)
 - `context_dev/rate_limit_remaining`
 - `context_dev/api_errors/<status>`, `context_dev/error_codes/<code>`, `context_dev/target_errors`, `context_dev/target_error_codes/<code>`
+
+`context_dev/success` increments only after a rendered response is returned to `parse`. `KEYLESS_LIMIT_REACHED` increments `context_dev/errors` and `context_dev/error_codes/KEYLESS_LIMIT_REACHED` instead.
+
+## 5. Empty extraction vs quota failure
+Pass `errback` on every Context.dev request. `parse` means the HTML render succeeded. Zero selector matches inside that callback are a real empty catalog. `KEYLESS_LIMIT_REACHED` never arrives there: the handler raises `ContextDevAPIError` and Scrapy calls `errback`. The offline contract is `tests/fixtures/rendered_zero_matches.html` plus `tests/fixtures/keyless_limit_reached.json`.

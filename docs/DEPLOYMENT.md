@@ -29,3 +29,4 @@ In headless environments (GitHub Actions, Docker containers, Kubernetes, Linux s
 - Never opens a browser during a crawl.
 - Never falls back silently from `api_key` to `anonymous` on `401` or `402`.
 - Never writes plaintext credentials to disk.
+- Never saves an empty scrape bundle for `KEYLESS_LIMIT_REACHED`. That response is an API error, exit code `1`, and a spider `errback` — not a successful page with zero matches.

@@ -25,6 +25,9 @@
 
 ---
 
+> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. Ces outils appellent Context.dev quand une page a besoin d'un navigateur rendu, de Markdown ou d'une extraction structurée. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
+
+
 > **Projet communautaire indépendant :** `scrapy-context-dev` est un package open source indépendant développé dans le cadre de **Web Intelligence Lab**. Il n'est **pas** maintenu officiellement par Context.dev ni par l'équipe Scrapy. Le mainteneur (Jerry Davis NDJANA MENGUE) est ambassadeur Context.dev ; ce projet conserve une stricte neutralité technique.
 
 ---

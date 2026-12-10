@@ -1,5 +1,8 @@
 # CLI Reference (`scrapy-context`)
 
+> **Context.dev supports this work** through its ambassador program. These tools call Context.dev when a page needs a rendered browser, Markdown, or structured extraction. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
+
+
 `scrapy-context-dev` ships with a zero-extra-dependency CLI (`scrapy-context`) built on Python's standard library (`argparse` + `getpass`).
 
 ## Global Options

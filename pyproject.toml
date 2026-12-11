@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "scrapy-context-dev"
 version = "0.2.2"
-description = "Independent Scrapy 2.20+ Download Handler for Context.dev (keyless and authenticated)"
+description = "JavaScript rendering and structured web extraction for Scrapy 2.20+, with keyless, OAuth, and API-key authentication"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -16,7 +16,18 @@ authors = [
 maintainers = [
     { name = "Jerry Davis NDJANA MENGUE", email = "davis@neftransit.net" },
 ]
-keywords = ["scrapy", "context-dev", "web-scraping", "download-handler", "asyncio"]
+keywords = [
+    "scrapy",
+    "context-dev",
+    "web-scraping",
+    "web-crawling",
+    "javascript-rendering",
+    "structured-extraction",
+    "download-handler",
+    "web-intelligence",
+    "rag",
+    "asyncio",
+]
 dependencies = [
     "scrapy>=2.20.0",
     "httpx>=0.27.0,<1",
@@ -46,6 +57,9 @@ Repository = "https://github.com/MENGUEDAVIS/scrapy-context-dev"
 Issues = "https://github.com/MENGUEDAVIS/scrapy-context-dev/issues"
 Changelog = "https://github.com/MENGUEDAVIS/scrapy-context-dev/blob/main/CHANGELOG.md"
 Privacy = "https://github.com/MENGUEDAVIS/scrapy-context-dev/blob/main/PRIVACY.md"
+Documentation = "https://github.com/MENGUEDAVIS/scrapy-context-dev/tree/main/docs"
+Security = "https://github.com/MENGUEDAVIS/scrapy-context-dev/blob/main/SECURITY.md"
+Releases = "https://github.com/MENGUEDAVIS/scrapy-context-dev/releases"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scrapy_context_dev"]

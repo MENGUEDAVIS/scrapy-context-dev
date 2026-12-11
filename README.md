@@ -1,20 +1,26 @@
+# scrapy-context-dev
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/MENGUEDAVIS/scrapy-context-dev/main/docs/assets/banner.svg" alt="scrapy-context-dev — Keyless & OAuth Web Extraction for Scrapy 2.20+" width="100%" />
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/pypi/v/scrapy-context-dev?color=2563EB&logo=pypi&logoColor=white" alt="PyPI version" />
   <a href="https://github.com/MENGUEDAVIS/scrapy-context-dev/actions/workflows/ci.yml">
     <img src="https://github.com/MENGUEDAVIS/scrapy-context-dev/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
   <img src="https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-2563EB?logo=python&logoColor=white" alt="Python 3.11–3.14" />
   <img src="https://img.shields.io/badge/Scrapy-2.20%2B-0EA5E9" alt="Scrapy 2.20+" />
   <img src="https://img.shields.io/badge/License-Apache--2.0-0F172A" alt="License Apache-2.0" />
-  <img src="https://img.shields.io/badge/Auth-Keyless%20%7C%20OAuth%20PKCE%20%7C%20API%20Key-1D4ED8" alt="Progressive Auth" />
 </p>
 
 <p align="center">
-  <strong>Scrape the modern web from Scrapy 2.20+ without babysitting headless browsers — start keyless in 10 seconds, upgrade to OAuth or API keys without rewriting a single spider.</strong>
+  <strong>JavaScript rendering, structured web extraction, and progressive authentication for Scrapy.</strong>
 </p>
+
+Modern websites often load their useful content through JavaScript, so Scrapy's native HTTP downloader can receive an incomplete page. Running and maintaining a local browser adds another operational dependency. `scrapy-context-dev` connects existing Scrapy requests to [Context.dev](https://www.context.dev/), a hosted web extraction API that can render pages and return HTML, Markdown, screenshots, and structured results.
+
+It is an independent Web Intelligence Lab project, not an official Scrapy or Context.dev package.
 
 <p align="center">
   <a href="#-60-second-quickstart-zero-account">Quickstart</a> ·
@@ -25,14 +31,20 @@
   <a href="README.fr.md">🇫🇷 Version française</a>
 </p>
 
----
-
-> **Context.dev supports this work** through its ambassador program. These tools call Context.dev when a page needs a rendered browser, Markdown, or structured extraction. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
-
-
 > **Independent Community Project:** `scrapy-context-dev` is an independent open-source package built under **Web Intelligence Lab**. It is **not** officially maintained by Context.dev or the Scrapy core team. The maintainer (Jerry Davis NDJANA MENGUE) is a Context.dev ambassador; this project stays technically neutral and documents both strengths and trade-offs honestly.
 
 ---
+
+## Install and run one extraction
+
+The latest published release is `0.2.2` (PyPI, 2026-12-07).
+
+```bash
+python -m pip install scrapy-context-dev
+scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --formats html,markdown --mode anonymous
+```
+
+This uses the published CLI and writes a structured result under `./scraped`. Anonymous access is subject to Context.dev's network and daily quota policies. If it is unavailable, use `scrapy-context auth login` with the `[auth]` extra or set `CONTEXT_DEV_API_KEY`.
 
 ## ✨ Why `scrapy-context-dev`?
 
@@ -57,6 +69,19 @@ scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown
 > **Keyless note:** Anonymous keyless access is subject to Context.dev's IP, VPN/proxy (e.g., Cloudflare WARP), and daily quota policies (`KEYLESS_UNAVAILABLE` / `KEYLESS_LIMIT_REACHED`). If restricted on your network, switch to your own account in 10 seconds with `scrapy-context auth login` or `CONTEXT_DEV_API_KEY`.
 >
 > **Empty page vs quota:** a rendered page with zero selector matches still calls `parse`. `429 KEYLESS_LIMIT_REACHED` raises `ContextDevAPIError` and calls `errback`. It is not delivered as an empty `HtmlResponse`. See `examples/keyless_spider.py`.
+
+## What the JavaScript experiment shows
+
+The same CSS selector, `.quote`, behaves differently when the page is rendered before Scrapy parses it:
+
+| Run | Request path | `.quote` matches | Evidence |
+| --- | --- | ---: | --- |
+| Native Scrapy | `https://quotes.toscrape.com/js/` over HTTP | **0** | Experiment recorded 2026-12-07 |
+| `scrapy-context-dev` | Same URL through Context.dev | **10** | Experiment recorded 2026-12-07 |
+
+The experiment used Scrapy `2.20.0`, equivalent selectors, anonymous mode, and the live JS extraction example. It demonstrates why remote rendering can help on JavaScript pages; it is not evidence that remote rendering is faster or better for every site. Native Scrapy remains the right choice for static HTML.
+
+**Validation status, 2026-12-11:** the audit rerun was **BLOCKED** by the sandbox's outbound DNS restrictions. See [README_AUDIT.md](README_AUDIT.md) for the command, environment, limitation, and source evidence. Re-run the live comparison before merging documentation that changes these numbers.
 
 ### Option 1 — Existing Scrapy 2.20+ Project (`settings.py` + `scrapy crawl`)
 
@@ -169,6 +194,18 @@ Then set `CONTEXT_DEV_AUTH_MODE = "api_key"`. See [docs/DEPLOYMENT.md](docs/DEPL
 ---
 
 ## 📚 Documentation
+
+## CLI, advanced formats, and use cases
+
+The published `0.2.2` CLI exposes `version`, `doctor`, `capabilities`, `test`, `scrape`, `usage`, and `auth`. `scrape` can save rendered HTML, Markdown, screenshots, original bytes, image metadata, structured JSON, highlights, and export metadata with SHA-256 checksums. Use `--dry-run-estimate`, `--max-credits`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST`, and `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` to control client-side budgets.
+
+These primitives can support web intelligence, competitive intelligence, job listing extraction, RAG ingestion, dynamic websites, and evidence or archival workflows. The package provides retrieval, rendering, extraction, authentication, and export handling; your application still owns crawling policy, deduplication, retention, schema design, fact validation, and legal or robots.txt decisions.
+
+Credit ceilings are estimates and preflight controls, not billing guarantees. Context.dev's returned usage and account limits remain authoritative.
+
+### Ambassador disclosure
+
+The maintainer is a Context.dev ambassador and may receive compensation or account benefits from qualifying referrals. New accounts may receive 25% off for six months with code `DAVIS25OFF` or [this referral link](https://link.context.dev/davis-jerry). The offer is separate from this independent package and does not imply official Context.dev or Scrapy maintenance.
 
 - 📘 **[CLI Reference](docs/CLI.md)** — All `scrapy-context` commands (`capabilities`, `scrape`, `test`, `auth`, `doctor`, `usage`, `--json`, `NO_COLOR`).
 - ⚙️ **[Settings, `request.meta` & Stats](docs/SETTINGS.md)** — Complete configuration, binary export, structured JSON, credit budget controls, and observability reference.

@@ -1,8 +1,11 @@
+# scrapy-context-dev
+
 <p align="center">
   <img src="docs/assets/banner.svg" alt="scrapy-context-dev — Extraction Web Keyless & OAuth pour Scrapy 2.20+" width="100%" />
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/pypi/v/scrapy-context-dev?color=2563EB&logo=pypi&logoColor=white" alt="Version PyPI" />
   <a href="https://github.com/MENGUEDAVIS/scrapy-context-dev/actions/workflows/ci.yml">
     <img src="https://github.com/MENGUEDAVIS/scrapy-context-dev/actions/workflows/ci.yml/badge.svg" alt="CI" />
   </a>
@@ -12,8 +15,12 @@
 </p>
 
 <p align="center">
-  <strong>Extrayez le web moderne depuis Scrapy 2.20+ sans gérer de navigateurs headless locaux — démarrez sans compte en 10 secondes, puis passez à OAuth ou une clé API sans réécrire vos spiders.</strong>
+  <strong>Rendu JavaScript, extraction Web structurée et authentification progressive pour Scrapy.</strong>
 </p>
+
+Les sites modernes chargent souvent leur contenu utile en JavaScript. Le téléchargeur HTTP natif de Scrapy peut donc recevoir une page incomplète, tandis qu'un navigateur local ajoute une dépendance opérationnelle. `scrapy-context-dev` relie les requêtes Scrapy existantes à [Context.dev](https://www.context.dev/), une API hébergée d'extraction Web capable de rendre les pages et de retourner du HTML, du Markdown, des captures d'écran et des résultats structurés.
+
+Il s'agit d'un projet indépendant de Web Intelligence Lab, et non d'un package officiel de Scrapy ou Context.dev.
 
 <p align="center">
   <a href="README.md">🇬🇧 English README</a> ·
@@ -23,14 +30,20 @@
   <a href="docs/DEPLOYMENT.md">CI & Docker</a>
 </p>
 
----
-
-> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. Ces outils appellent Context.dev quand une page a besoin d'un navigateur rendu, de Markdown ou d'une extraction structurée. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
-
-
 > **Projet communautaire indépendant :** `scrapy-context-dev` est un package open source indépendant développé dans le cadre de **Web Intelligence Lab**. Il n'est **pas** maintenu officiellement par Context.dev ni par l'équipe Scrapy. Le mainteneur (Jerry Davis NDJANA MENGUE) est ambassadeur Context.dev ; ce projet conserve une stricte neutralité technique.
 
 ---
+
+## Installation et première extraction
+
+La dernière version publiée est `0.2.2` (PyPI, 2026-12-07).
+
+```bash
+python -m pip install scrapy-context-dev
+scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --formats html,markdown --mode anonymous
+```
+
+La commande utilise la CLI publiée et écrit un résultat structuré sous `./scraped`. L'accès anonyme dépend des règles réseau et des quotas journaliers de Context.dev. S'il est indisponible, utilisez `scrapy-context auth login` avec l'extra `[auth]` ou définissez `CONTEXT_DEV_API_KEY`.
 
 ## ✨ Points forts
 
@@ -54,6 +67,19 @@ scrapy-context scrape https://quotes.toscrape.com/js/ --out ./scraped --markdown
 > **Note sur le keyless :** L'accès anonyme dépend des règles anti-abus, VPN/proxy (ex. Cloudflare WARP) et quotas journaliers de Context.dev (`KEYLESS_UNAVAILABLE` / `KEYLESS_LIMIT_REACHED`). Si votre réseau est restreint, basculez en 10 secondes sur votre compte via `scrapy-context auth login` ou `CONTEXT_DEV_API_KEY`.
 >
 > **Page vide et quota :** une page rendue sans aucune correspondance de sélecteur appelle quand même `parse`. `429 KEYLESS_LIMIT_REACHED` lève `ContextDevAPIError` et part dans `errback`. Ce n'est pas une `HtmlResponse` vide. Voir `examples/keyless_spider.py`.
+
+## Ce que montre l'expérience JavaScript
+
+Le même sélecteur CSS, `.quote`, se comporte différemment lorsque la page est rendue avant l'analyse par Scrapy :
+
+| Exécution | Chemin de requête | Correspondances `.quote` | Preuve |
+| --- | --- | ---: | --- |
+| Scrapy natif | `https://quotes.toscrape.com/js/` par HTTP | **0** | Expérience enregistrée le 2026-12-07 |
+| `scrapy-context-dev` | Même URL via Context.dev | **10** | Expérience enregistrée le 2026-12-07 |
+
+L'expérience a utilisé Scrapy `2.20.0`, des sélecteurs équivalents et le mode anonyme. Elle montre pourquoi un rendu distant peut aider sur les pages JavaScript ; elle ne prouve pas qu'il est préférable pour tous les sites. Scrapy natif reste le choix adapté au HTML statique.
+
+**Statut de validation, 2026-12-11 :** la relance de l'audit est **BLOQUÉE** par les restrictions DNS sortantes du sandbox. Voir [README_AUDIT.md](README_AUDIT.md) pour le détail.
 
 ### Option 1 — Projet Scrapy 2.20+ existant (`settings.py` + `scrapy crawl`)
 
@@ -151,6 +177,18 @@ Configurez `CONTEXT_DEV_AUTH_MODE = "api_key"`. Voir [docs/DEPLOYMENT.md](docs/D
 ---
 
 ## 📚 Documentation & Guides
+
+## CLI, formats avancés et cas d'usage
+
+La CLI publiée `0.2.2` expose `version`, `doctor`, `capabilities`, `test`, `scrape`, `usage` et `auth`. `scrape` peut enregistrer le HTML rendu, le Markdown, des captures, les octets d'origine, les métadonnées d'images, du JSON structuré, des highlights et des métadonnées d'export avec sommes SHA-256. Utilisez `--dry-run-estimate`, `--max-credits`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST` et `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` pour les contrôles locaux de budget.
+
+Ces primitives peuvent soutenir l'intelligence Web, la veille concurrentielle, l'extraction d'offres d'emploi, l'ingestion RAG, les sites dynamiques et les workflows de preuve ou d'archivage. Le package fournit la récupération, le rendu, l'extraction, l'authentification et l'export ; votre application reste responsable de la politique de crawl, la déduplication, la conservation, le schéma, la validation des faits et les décisions juridiques ou robots.txt.
+
+Les plafonds de crédits sont des estimations et des contrôles préalables locaux, pas une garantie de facturation. Les limites du compte et l'usage retourné par Context.dev font foi.
+
+### Transparence ambassadeur
+
+Le mainteneur est ambassadeur Context.dev et peut recevoir une compensation ou des avantages pour certaines recommandations. Les nouveaux comptes peuvent obtenir 25 % de réduction pendant six mois avec le code `DAVIS25OFF` ou [ce lien de recommandation](https://link.context.dev/davis-jerry). Cette offre est distincte du package indépendant et ne signifie pas que Context.dev ou Scrapy le maintiennent officiellement.
 
 - 📘 **[Référence CLI](docs/CLI.md)** (`capabilities`, `scrape`, `test`, `auth`, `doctor`, `usage`)
 - ⚙️ **[Réglages, formats avancés & budgets crédits](docs/SETTINGS.md)**

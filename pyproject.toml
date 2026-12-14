@@ -46,7 +46,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-auth = ["keyring>=25.0.0"]
+auth = ["keyring>=25.7.0"]
 
 [project.scripts]
 scrapy-context = "scrapy_context_dev.cli:main"

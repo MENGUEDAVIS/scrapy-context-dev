@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "scrapy-context-dev"
-version = "0.2.2"
+version = "0.2.3"
 description = "JavaScript rendering and structured web extraction for Scrapy 2.20+, with keyless, OAuth, and API-key authentication"
 readme = "README.md"
 license = "Apache-2.0"

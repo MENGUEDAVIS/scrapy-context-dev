@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+
+## [0.2.3] - 2026-12-16
+### Changed
+- Keep quota errors separate from empty results in the example spiders and quickstart.
+- Verify HTML and Markdown parsing when Context.dev includes inactive Changes and Network fields. Both formats remain outside the handler’s supported outputs.
+- Refresh installation guidance, package metadata and English and French documentation.
+
 ### Added
 - Offline fixtures for the zero-match comparison: `tests/fixtures/rendered_zero_matches.html` (a rendered page with no `.quote` matches) and `tests/fixtures/keyless_limit_reached.json`.
 - `test_zero_matches_reach_parse_keyless_limit_reaches_errback`: a successful empty catalog reaches `parse` with `quotes == 0`, while `429 KEYLESS_LIMIT_REACHED` reaches the errback once and is not counted as that empty result.

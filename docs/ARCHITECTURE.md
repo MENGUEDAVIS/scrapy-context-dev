@@ -5,6 +5,13 @@
 
 ## 1. Request Flow
 
+The handler posts directly to `/v1/web/scrape` with HTTPX. It does not depend on
+the Context.dev Python SDK. As of [December 16, 2026](https://docs.context.dev/changelog),
+the API can return `changes` and `network` even when neither was requested.
+Check `requested` before using entries in `metadata.extra_formats`. The handler
+rejects both names in `formats` and has no credit estimates for them. It reads Markdown
+from `markdown.data` without exposing `markdown.source` separately.
+
 ```mermaid
 flowchart LR
     Spider["Scrapy 2.20+ Spider"] -->|"meta={'download_handler': 'context_dev'}"| Handler["ContextDevDownloadHandler"]

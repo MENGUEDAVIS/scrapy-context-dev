@@ -36,7 +36,7 @@ Il s'agit d'un projet indépendant de Web Intelligence Lab, et non d'un package 
 
 ## Installation et première extraction
 
-La dernière version publiée est `0.2.2` (PyPI, 2026-12-07).
+La dernière version publiée est `0.2.3` (PyPI, 2026-12-16).
 
 ```bash
 python -m pip install scrapy-context-dev
@@ -180,7 +180,7 @@ Configurez `CONTEXT_DEV_AUTH_MODE = "api_key"`. Voir [docs/DEPLOYMENT.md](docs/D
 
 ## CLI, formats avancés et cas d'usage
 
-La CLI publiée `0.2.2` expose `version`, `doctor`, `capabilities`, `test`, `scrape`, `usage` et `auth`. `scrape` peut enregistrer le HTML rendu, le Markdown, des captures, les octets d'origine, les métadonnées d'images, du JSON structuré, des highlights et des métadonnées d'export avec sommes SHA-256. Utilisez `--dry-run-estimate`, `--max-credits`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST` et `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` pour les contrôles locaux de budget.
+La CLI publiée `0.2.3` expose `version`, `doctor`, `capabilities`, `test`, `scrape`, `usage` et `auth`. `scrape` peut enregistrer le HTML rendu, le Markdown, des captures, les octets d'origine, les métadonnées d'images, du JSON structuré, des highlights et des métadonnées d'export avec sommes SHA-256. Utilisez `--dry-run-estimate`, `--max-credits`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST` et `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` pour les contrôles locaux de budget.
 
 Ces primitives peuvent soutenir l'intelligence Web, la veille concurrentielle, l'extraction d'offres d'emploi, l'ingestion RAG, les sites dynamiques et les workflows de preuve ou d'archivage. Le package fournit la récupération, le rendu, l'extraction, l'authentification et l'export ; votre application reste responsable de la politique de crawl, la déduplication, la conservation, le schéma, la validation des faits et les décisions juridiques ou robots.txt.
 

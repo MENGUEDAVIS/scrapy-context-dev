@@ -23,7 +23,7 @@ Modern websites often load their useful content through JavaScript, so Scrapy's 
 It is an independent Web Intelligence Lab project, not an official Scrapy or Context.dev package.
 
 <p align="center">
-  <a href="#-60-second-quickstart-zero-account">Quickstart</a> ·
+  <a href="#install-and-run-one-extraction">Quickstart</a> ·
   <a href="docs/CLI.md">CLI Reference</a> ·
   <a href="docs/SETTINGS.md">Settings & Stats</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture & Benchmark</a> ·
@@ -37,7 +37,7 @@ It is an independent Web Intelligence Lab project, not an official Scrapy or Con
 
 ## Install and run one extraction
 
-The latest published release is `0.2.2` (PyPI, 2026-12-07).
+The latest published release is `0.2.3` (PyPI, 2026-12-16).
 
 ```bash
 python -m pip install scrapy-context-dev
@@ -197,7 +197,7 @@ Then set `CONTEXT_DEV_AUTH_MODE = "api_key"`. See [docs/DEPLOYMENT.md](docs/DEPL
 
 ## CLI, advanced formats, and use cases
 
-The published `0.2.2` CLI exposes `version`, `doctor`, `capabilities`, `test`, `scrape`, `usage`, and `auth`. `scrape` can save rendered HTML, Markdown, screenshots, original bytes, image metadata, structured JSON, highlights, and export metadata with SHA-256 checksums. Use `--dry-run-estimate`, `--max-credits`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST`, and `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` to control client-side budgets.
+The published `0.2.3` CLI exposes `version`, `doctor`, `capabilities`, `test`, `scrape`, `usage`, and `auth`. `scrape` can save rendered HTML, Markdown, screenshots, original bytes, image metadata, structured JSON, highlights, and export metadata with SHA-256 checksums. Use `--dry-run-estimate`, `--max-credits`, `CONTEXT_DEV_MAX_CREDITS_PER_REQUEST`, and `CONTEXT_DEV_MAX_CREDITS_PER_CRAWL` to control client-side budgets.
 
 These primitives can support web intelligence, competitive intelligence, job listing extraction, RAG ingestion, dynamic websites, and evidence or archival workflows. The package provides retrieval, rendering, extraction, authentication, and export handling; your application still owns crawling policy, deduplication, retention, schema design, fact validation, and legal or robots.txt decisions.
 

@@ -98,6 +98,31 @@ async def test_anonymous_ignores_env_and_never_sends_auth(
     assert "Authorization" not in route.calls[0].request.headers
 
 
+@pytest.mark.asyncio
+async def test_scrape_accepts_unrequested_changes_and_network() -> None:
+    inactive = {"requested": False, "success": None, "data": None}
+    payload = _ok_payload()
+    payload.update(changes=inactive, network=inactive)
+    payload["markdown"] = {
+        "requested": True,
+        "success": True,
+        "data": "# Bonjour",
+        "source": "html-conversion",
+    }
+    with respx.mock:
+        route = respx.post(SCRAPE_URL).mock(return_value=httpx.Response(200, json=payload))
+        scraper = AsyncContextDevScraper(auth_mode="anonymous", max_retries=0)
+        try:
+            html, meta = await scraper.scrape("https://example.com", include_markdown=True)
+        finally:
+            await scraper.aclose()
+
+    assert json.loads(route.calls[0].request.content)["formats"] == {"html": True, "markdown": True}
+    assert html == UNICODE_HTML
+    assert meta.markdown == "# Bonjour"
+    assert meta.extra_formats == {"changes": inactive, "network": inactive}
+
+
 def test_auth_mode_and_reactor_configuration_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CONTEXT_DEV_API_KEY", raising=False)
     with pytest.raises(ValueError, match="cannot be set"):
